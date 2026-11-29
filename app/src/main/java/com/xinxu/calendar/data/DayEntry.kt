@@ -106,8 +106,10 @@ fun isColorlessSlot(id: String): Boolean =
 /**
  * 下一个还空着的无归属槽：[NOTE_WITHOUT_COLOR] 优先，然后是 `_1`、`_2`…
  *
- * 有意**回收空洞**：中间某条被清空之后，下一次会重新用上那个位置，
- * 无归属槽因此总是从前往后排满，不会越用越散。
+ * 有意**回收空洞**：中间某条被清空之后，下一次会重新用上那个位置。
+ * 注意这只回收**最小的**空洞，删除中间一条并不会把后面的槽搬过来，
+ * 所以 `_1` 空着、`_2` 有字是正常状态 —— 枚举时不能假设前缀连续，
+ * 见 [colorlessSlotsInUse]。
  */
 fun nextFreeColorlessSlot(notes: Map<String, String>): String {
     if (notes[NOTE_WITHOUT_COLOR].isNullOrEmpty()) return NOTE_WITHOUT_COLOR
@@ -117,13 +119,35 @@ fun nextFreeColorlessSlot(notes: Map<String, String>): String {
 }
 
 /**
- * 这一天**已经放着字**的无归属槽，按 [NOTE_WITHOUT_COLOR]、`_1`、`_2`… 的顺序。
+ * 无归属槽的显示 / 回收顺序：空串槽永远最前，其余按 `_1`、`_2`… 的数字从小到大。
+ *
+ * 认不出形状的键（手工改坏的数据、以后可能出现的别的 `_` 前缀）排在最后，
+ * 仍然会列出来，不丢 —— 一个坏键不该让别的备注也不显示。
  */
-fun colorlessSlotsInUse(notes: Map<String, String>): List<String> = buildList {
-    if (!notes[NOTE_WITHOUT_COLOR].isNullOrEmpty()) add(NOTE_WITHOUT_COLOR)
-    var i = 1
-    while (!notes["$COLORLESS_SLOT_PREFIX$i"].isNullOrEmpty()) {
-        add("$COLORLESS_SLOT_PREFIX$i")
-        i++
-    }
+private fun colorlessSlotOrder(id: String): Int =
+    if (id == NOTE_WITHOUT_COLOR) -1 else id.removePrefix(COLORLESS_SLOT_PREFIX).toIntOrNull() ?: Int.MAX_VALUE
+
+/**
+ * 这一天**已经放着字**的无归属槽，按 [NOTE_WITHOUT_COLOR]、`_1`、`_2`… 的顺序。
+ *
+ * ## 为什么必须扫**全部**键，而不是从空串开始数连续前缀（2026-11-28 修）
+ *
+ * 原实现是「`""` 有字 → 再看 `_1`、`_2`…，遇到第一个空槽就停」。它基于一个
+ * 不成立的假设：无归属槽总是连续排满。可是清掉中间一条并不会把后面的槽搬上来 ——
+ * `""`、`_1`、`_2`、`_3` 里删掉 `_1` 之后，`_2`、`_3` 明明还带着字，
+ * 原来的循环却会在 `_1` 这个空槽上直接停下，于是**后面所有无归属备注一起从界面上消失**。
+ *
+ * 更要命的是这些字还在 `notes` 里：月视图的 `hasNote` 看的是 `notes.isNotEmpty()`，
+ * 于是日期右上角那个小圆点亮着，而用户已经找不到任何入口去删它 ——
+ * 「删掉一条，剩下的全不见了，还留一个清不掉的小圆点」就是用户 2026-11-28 报的那个 bug。
+ *
+ * 现在按**实际有字的键**枚举并排序，中间的空洞不再影响后面的槽；空洞仍由
+ * [nextFreeColorlessSlot] 回收，两者对「哪些槽算数」的定义因此保持一致。
+ */
+fun colorlessSlotsInUse(notes: Map<String, String>): List<String> {
+    return notes.asSequence()
+        .filter { (slot, text) -> isColorlessSlot(slot) && text.isNotEmpty() }
+        .map { it.key }
+        .sortedWith(compareBy<String> { colorlessSlotOrder(it) }.thenBy { it })
+        .toList()
 }

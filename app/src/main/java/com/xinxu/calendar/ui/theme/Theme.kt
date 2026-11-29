@@ -65,7 +65,19 @@ import androidx.compose.ui.unit.dp
  * 这一条和"以后可能允许用户自定义十二色"并不冲突：允许自定义，意味着
  * **色板的定义权交给用户**，但同一台设备上手挑出来的那十二个色值，仍然要稳定存下来。
  *
- * 深色那套仍然保持暖调，因为它的背景 `#1C1A18` 本身就是暖的。
+ * 深色那套的基准仍保持暖调（背景 `#1C1A18`），但实际显示时由 `ThemeEngine`
+ * 把这一层明度原样接到主题色的色相上 —— 所以深色模式也会跟着主题走。
+ *
+ * ## 中性色也随主题染色（2026-11-28）
+ *
+ * 这一版之前，这里只覆盖 `primary` 一族，页面 / 面板 / 描边固定不动。用户看到
+ * dsh-Go 的「一个种子色染整个软件」之后要同样的效果，于是把中性色也交给
+ * `ThemeEngine`：
+ *
+ * - **明度一点不改**：`LightColors` / `DarkColors` 里每个中性色的 OKLCH L 就是基准，
+ *   引擎只换色相、按角色注入一点彩度 —— 对比度和层级跨配色保持一致；
+ * - 十二色（`Palette`）仍然完全不动，也**不走动态取色**：种子色是用户主动挑的，
+ *   不会因为换壁纸让「蜜橘代表充实」这套颜色语言变色。
  */
 private val LightColors = lightColorScheme(
     // 选中态：中性深灰，微微偏冷，跟冷白背景同温。
@@ -136,8 +148,41 @@ fun XinxuCalendarTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    // 主题色（2026-11-26 加，2026-11-28 扩展成整套染色）。
+    //
+    // 以前 `primary` 被拿去画「选中的那一天」的深底，所以必须压成近墨色才不和十二色撞脸。
+    // 改版之后选中态是 `primaryContainer` 浅底 + `primary` 描边（见 `DaySelection.kt` /
+    // `MonthScreen.kt`），主题色不再和色条抢同一个位置，于是「外壳跟人走」和「十二色固定」
+    // 可以同时成立。
+    //
+    // 2026-11-28 起不只换 `primary`：页面、面板、卡片、描边这些中性色也由
+    // `ThemeEngine` 按同一种子的色相现染（明度沿用 `LightColors` / `DarkColors`，
+    // 所以对比度和层级不变）。`base` 在这里的角色因此变成了「**基准明度**」，
+    // 不再是一份最终色值。
+    val base = if (darkTheme) DarkColors else LightColors
+    val theme = AccentStore.themeFor(base, darkTheme)
+    val colors = base.copy(
+        primary = theme.primary,
+        onPrimary = theme.onPrimary,
+        primaryContainer = theme.primaryContainer,
+        onPrimaryContainer = theme.onPrimaryContainer,
+        // 反向主色（snackbar 之类）跟着容器走，避免那里残留旧的墨色。
+        inversePrimary = theme.primaryContainer,
+        background = theme.background,
+        onBackground = theme.onBackground,
+        surface = theme.surface,
+        onSurface = theme.onSurface,
+        surfaceVariant = theme.surfaceVariant,
+        onSurfaceVariant = theme.onSurfaceVariant,
+        surfaceContainerLowest = theme.surfaceContainerLowest,
+        outline = theme.outline,
+        outlineVariant = theme.outlineVariant,
+        secondary = theme.secondary,
+        onSecondary = theme.onSecondary,
+    )
+
     MaterialExpressiveTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colors,
         shapes = ExpressiveShapes,
         motionScheme = MotionScheme.expressive(),
         content = content,

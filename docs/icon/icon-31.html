@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>心绪日历 · 纯色底 31 图标参考</title>
+<style>
+  body { margin:0; background:#EDE8E2; color:#2E2A26; font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; padding:32px 40px 50px; }
+  h1 { font-size:19px; margin:0 0 5px; }
+  .lead { font-size:12.5px; color:#6B6259; line-height:1.7; margin:0 0 24px; }
+  .scheme { background:#FBF7F2; border:1px solid #DED3C8; border-radius:16px; padding:16px 20px 18px; margin-bottom:16px; }
+  .scheme h2 { font-size:13.5px; margin:0 0 2px; }
+  .scheme p { font-size:11.5px; color:#6B6259; margin:0 0 14px; line-height:1.6; }
+  .row { display:flex; gap:24px; align-items:flex-end; flex-wrap:wrap; }
+  .item { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:10.5px; color:#6B6259; }
+  .msk { overflow:hidden; }
+  .circle { width:118px; height:118px; border-radius:50%; }
+  .sq { width:118px; height:118px; border-radius:27px; }
+  .small { width:70px; height:70px; border-radius:16px; }
+  .mono { width:94px; height:94px; border-radius:21px; background:#DFD8CE; }
+  .mono-small { width:70px; height:70px; border-radius:16px; background:#DFD8CE; }
+  .msk svg { width:100%; height:100%; display:block; }
+  details { margin-top:12px; }
+  summary { font-size:11.5px; color:#6B6259; cursor:pointer; user-select:none; }
+  pre { margin:9px 0 0; padding:12px 14px; background:#2B2723; color:#E8DCCF; border-radius:9px; font-size:10.5px; line-height:1.55; overflow:auto; max-height:300px; font-family:ui-monospace,Consolas,monospace; }
+  .hint { background:#FBF7F2; border:1px dashed #C9BCAE; border-radius:12px; padding:12px 16px; font-size:11.5px; color:#6B6259; line-height:1.7; margin-bottom:22px; }
+  .hint b { color:#2E2A26; }
+</style>
+</head>
+<body>
+<h1>纯色底 + 31 + 底部三色点</h1>
+<p class="lead">主流日历图标的结构：一整块纯色、一个 31、底部三个颜色点。三色点对应日期格子下面那条色标。</p>
+<div class="hint">
+  <b>关于数字：</b>下面的 31 用系统字体排版，只作视觉参考。最终 SVG / VectorDrawable 里必须是
+  <b>path</b>（Android 的 vector 不支持 text），定稿时我会把 31 转成轮廓路径。<br>
+  <b>关于日期：</b>系统日历那种「数字随当天变」Android 做不到（只能每天切 activity-alias，不现实），所以图标固定用 31，也不写「周日」——写死会永远停在同一天。
+</div>
+<div id="out"></div>
+
+<script>
+const C = { rose:'#E689B0', amber:'#CFA63C', sky:'#53B2C7' };
+const MINO = '#1F1B16';
+
+const variants = [
+  { id:'A', name:'A · 墨夜', note:'深墨底 + 暖白数字，最醒目，三色点在深底上最跳。', bg:'#2E2A26', fg:'#F7F0E8',
+    digit:{ size:48, weight:800, y:67, ls:-1.5 }, dotY:81 },
+  { id:'B', name:'B · 深青', note:'偏冷的青绿底，和产品现在的主题青更接近，白字干净。', bg:'#256C78', fg:'#FFFFFF',
+    digit:{ size:48, weight:800, y:67, ls:-1.5 }, dotY:81 },
+  { id:'C', name:'C · 暖米', note:'和 App 的纸面底一致，墨色数字，最温和；桌面辨识度最低。', bg:'#F5EDE6', fg:'#2E2A26',
+    digit:{ size:48, weight:800, y:67, ls:-1.5 }, dotY:81 },
+  { id:'D', name:'D · 陶土', note:'暖红陶底，比深墨更有温度，和「心绪」的气质接近。', bg:'#B45F45', fg:'#FFF8F0',
+    digit:{ size:48, weight:800, y:67, ls:-1.5 }, dotY:81 },
+  { id:'E', name:'E · 纯白（参考系统日历）', note:'纯白底 + 小一号的细体数字，最接近系统日历；底部三色点保留产品的颜色识别。', bg:'#FFFFFF', fg:'#2E2A26',
+    digit:{ size:42, weight:500, y:64, ls:-0.5 }, dotY:78 }
+];
+
+function content(v, mono) {
+  const fg = mono ? MINO : v.fg;
+  return `
+  <rect width="108" height="108" fill="${mono ? 'none' : v.bg}"/>
+  <text x="54" y="${v.digit.y}" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif"
+        font-size="${v.digit.size}" font-weight="${v.digit.weight}" letter-spacing="${v.digit.ls}" fill="${fg}">31</text>
+  <circle cx="41.2" cy="${v.dotY}" r="4.6" fill="${mono ? MINO : C.rose}"/>
+  <circle cx="54" cy="${v.dotY}" r="4.6" fill="${mono ? MINO : C.amber}"/>
+  <circle cx="66.8" cy="${v.dotY}" r="4.6" fill="${mono ? MINO : C.sky}"/>`;
+}
+
+const out = document.getElementById('out');
+for (const v of variants) {
+  const wrap = (mono, vb) => `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">${content(v, mono)}</svg>`;
+  const section = document.createElement('section');
+  section.className = 'scheme';
+  section.innerHTML = `
+    <h2>${v.name}</h2>
+    <p>${v.note}</p>
+    <div class="row">
+      <div class="item"><div class="msk circle">${wrap(false, '18 18 72 72')}</div><span>圆形遮罩</span></div>
+      <div class="item"><div class="msk sq">${wrap(false, '18 18 72 72')}</div><span>方圆形遮罩</span></div>
+      <div class="item"><div class="msk small">${wrap(false, '0 0 108 108')}</div><span>48dp</span></div>
+      <div class="item"><div class="mono">${wrap(true, '18 18 72 72')}</div><span>monochrome</span></div>
+      <div class="item"><div class="mono-small">${wrap(true, '0 0 108 108')}</div><span>mono 48dp</span></div>
+    </div>
+    <details><summary>展开 SVG 源码（数字暂为 text，定稿转 path）</summary><pre></pre></details>`;
+  section.querySelector('pre').textContent =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">\n` +
+    content(v, false).replace(/\n  /g, '\n    ') + `\n</svg>`;
+  out.appendChild(section);
+}
+</script>
+</body>
+</html>

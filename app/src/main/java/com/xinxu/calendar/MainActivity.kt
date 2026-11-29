@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import com.xinxu.calendar.ui.calendar.MonthScreen
+import com.xinxu.calendar.ui.theme.AccentStore
 import com.xinxu.calendar.ui.theme.PaletteOverrideStore
 import com.xinxu.calendar.ui.theme.XinxuCalendarTheme
 
@@ -18,6 +19,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 用户改过的色板要在第一帧之前就位，否则界面会先用出厂色画一遍再跳。
         PaletteOverrideStore.ensureLoaded(this)
+        // 主题色同理：晚一帧加载的话，整屏会先从紫色闪成别的颜色。
+        AccentStore.ensureLoaded(this)
         setContent {
             XinxuCalendarTheme {
                 // 故意不要 TopAppBar：月视图的标题（"2026年10月"）本身就是页头，

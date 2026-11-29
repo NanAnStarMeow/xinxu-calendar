@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  图标就是产品本身：一条被分成三段的色条 —— 一天可以有一种颜色，也可以有好几种。
-  三段用色板里的玫瑰 / 琥珀 / 晴空，一暖一中一冷。
+  前景：炭灰底（#484D54，见 colors.xml）上的无边框纯白日历纸卡 + 四色心情胶囊。
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,14 +8,39 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
+    <!-- 顶部两枚挂耳（下半部分被前方纸卡自然遮住） -->
+    <path
+        android:fillColor="#BFC4CC"
+        android:fillAlpha="0.9"
+        android:pathData="M41.5,25.5 A2,2 0 0 1 43.5,27.5 V31.5 A2,2 0 0 1 41.5,33.5 A2,2 0 0 1 39.5,31.5 V27.5 A2,2 0 0 1 41.5,25.5 Z" />
+    <path
+        android:fillColor="#BFC4CC"
+        android:fillAlpha="0.9"
+        android:pathData="M66.5,25.5 A2,2 0 0 1 68.5,27.5 V31.5 A2,2 0 0 1 66.5,33.5 A2,2 0 0 1 64.5,31.5 V27.5 A2,2 0 0 1 66.5,25.5 Z" />
+
+    <!-- 无边框纯白日历纸卡 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,29 H65 A14,14 0 0 1 79,43 V65 A14,14 0 0 1 65,79 H43 A14,14 0 0 1 29,65 V43 A14,14 0 0 1 43,29 Z" />
+
+    <!-- 顶部细分隔线 -->
+    <path
+        android:pathData="M36,41 H72"
+        android:strokeWidth="1.8"
+        android:strokeColor="#E6E9EE"
+        android:strokeLineCap="round" />
+
+    <!-- 四块错落心绪胶囊（玫瑰、蜜橘、薄荷、晴空） -->
     <path
         android:fillColor="#E689B0"
-        android:pathData="M30,47 H46 V61 H30 Z" />
+        android:pathData="M42.25,47.5 H47.25 A4.75,4.75 0 0 1 52,52.25 A4.75,4.75 0 0 1 47.25,57 H42.25 A4.75,4.75 0 0 1 37.5,52.25 A4.75,4.75 0 0 1 42.25,47.5 Z" />
     <path
-        android:fillColor="#CFA63C"
-        android:pathData="M46,47 H62 V61 H46 Z" />
+        android:fillColor="#EB9046"
+        android:pathData="M60.75,47.5 H65.75 A4.75,4.75 0 0 1 70.5,52.25 A4.75,4.75 0 0 1 65.75,57 H60.75 A4.75,4.75 0 0 1 56,52.25 A4.75,4.75 0 0 1 60.75,47.5 Z" />
+    <path
+        android:fillColor="#6FB398"
+        android:pathData="M42.25,61 H51.75 A4.75,4.75 0 0 1 56.5,65.75 A4.75,4.75 0 0 1 51.75,70.5 H42.25 A4.75,4.75 0 0 1 37.5,65.75 A4.75,4.75 0 0 1 42.25,61 Z" />
     <path
         android:fillColor="#53B2C7"
-        android:pathData="M62,47 H78 V61 H62 Z" />
-
+        android:pathData="M64.75,61 H65.75 A4.75,4.75 0 0 1 70.5,65.75 A4.75,4.75 0 0 1 65.75,70.5 H64.75 A4.75,4.75 0 0 1 60,65.75 A4.75,4.75 0 0 1 64.75,61 Z" />
 </vector>

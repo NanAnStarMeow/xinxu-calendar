@@ -1,10 +1,12 @@
 package com.xinxu.calendar.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xinxu.calendar.ui.motion.XinxuMotion
 
 /** 没涂色的日子：只留一小节，比涂了色的短得多。 */
 private const val EMPTY_WIDTH = 0.16f
@@ -63,21 +66,33 @@ private const val COLORED_WIDTH_SELECTED = 0.84f
  * 把每帧从约 25ms 降到 13ms，但真正让翻页顺畅的是改用 `daily` 包。
  *
  * @param colors 这一天已涂的颜色，按选择顺序。空列表表示没涂。
- * @param selected 所在日期格是否处于选中态（决定宽度和空条颜色）。
+ * @param selected 所在日期格是否处于选中态（决定宽度）。
+ * @param onContainer 格子底下是不是垫着主题色浅容器（2026-11-26 起 = 今天）。
+ *   它只影响"什么都没涂"那一小节的颜色：压在浅底上要往**深**里掺才看得见，
+ *   压在页面背景上则往浅里掺。
  */
 @Composable
 fun DayStrip(
     colors: List<Color>,
     selected: Boolean,
+    onContainer: Boolean = false,
     modifier: Modifier = Modifier,
     height: Dp = 4.dp,
 ) {
-    val widthRatio = when {
-        colors.isEmpty() -> EMPTY_WIDTH
-        selected -> COLORED_WIDTH_SELECTED
-        else -> COLORED_WIDTH
-    }
-    val emptyColor = emptyMarkColor(selected)
+    // 三档宽度之间**平滑过渡**（2026-11-26，对应 HTML 里 .day-strip 的 width 过渡）。
+    //
+    // 每帧改的是 `fillMaxWidth` 的分数，也就是布局层 —— 但 `animateFloatAsState` 在目标值不变时
+    // 不触发重组，所以 42 格里只有"刚被点中的那一格"在跑，其余格子安静挂着。
+    val widthRatio by animateFloatAsState(
+        targetValue = when {
+            colors.isEmpty() -> EMPTY_WIDTH
+            selected -> COLORED_WIDTH_SELECTED
+            else -> COLORED_WIDTH
+        },
+        animationSpec = XinxuMotion.spatial(),
+        label = "stripWidth",
+    )
+    val emptyColor = emptyMarkColor(onContainer)
     // 让 lambda 捕获一个稳定的小对象，避免 drawWithCache 的 cache 键抖动。
     val palette = colors
 
@@ -121,11 +136,12 @@ fun DayStrip(
  * 同一个公式会自动变成"比背景亮一点点"，不用写两套。
  */
 @Composable
-private fun emptyMarkColor(selected: Boolean): Color {
+private fun emptyMarkColor(onContainer: Boolean): Color {
     val scheme = MaterialTheme.colorScheme
-    return if (selected) {
-        // 选中态整个格子是深墨色，所以这里要往亮的方向掺。
-        lerp(scheme.primary, scheme.onPrimary, 0.38f)
+    return if (onContainer) {
+        // 今天那格是主题色的浅容器底，所以这里往**深**的方向掺一点，
+        // 让"没涂色的那一小节"在这层浅底上仍然看得见位置。
+        lerp(scheme.primaryContainer, scheme.onPrimaryContainer, 0.22f)
     } else {
         lerp(scheme.surface, scheme.onSurface, 0.10f)
     }

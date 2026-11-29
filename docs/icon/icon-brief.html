@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>心绪日历 · App icon 设计参考</title>
+<!--
+  这份 HTML 是给「图标设计参考」用的，不是最终资源。
+  页面里的图形全部是内联 SVG（viewBox 0 0 108 108），可以直接复制 <svg> 节点另存为 .svg。
+  外层的排版、遮罩、48dp 预览只是展示，不需要转进图标里。
+
+  最终落地时：SVG 的 path 直接抄进 Android VectorDrawable 的 android:pathData，
+  作为 adaptive icon 的 foreground / monochrome。不要把 .svg 直接放进 res/。
+-->
+<style>
+  :root {
+    --bg: #F5EDE6;
+    --paper: #FFFDF9;
+    --ink: #2E2A26;
+    --rose: #E689B0;
+    --amber: #CFA63C;
+    --sky: #53B2C7;
+    --muted: #6B6259;
+    --line: #DED3C8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #EDE8E2;
+    color: #2E2A26;
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 34px 40px 60px;
+  }
+  h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .lead { font-size: 13px; color: var(--muted); margin: 0 0 26px; line-height: 1.7; }
+  .spec {
+    display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 30px;
+  }
+  .spec div {
+    background: #FBF7F2; border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 14px; font-size: 12px; color: var(--muted); line-height: 1.55;
+  }
+  .spec b { display: block; color: var(--ink); font-size: 12.5px; margin-bottom: 2px; }
+  .scheme {
+    background: #FBF7F2; border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px 22px 20px; margin-bottom: 18px;
+  }
+  .scheme h2 { font-size: 14px; margin: 0 0 3px; }
+  .scheme .note { font-size: 12px; color: var(--muted); margin: 0 0 16px; line-height: 1.6; }
+  .row { display: flex; gap: 26px; align-items: flex-end; flex-wrap: wrap; }
+  .item { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); }
+  .msk { overflow: hidden; background: var(--bg); }
+  .circle { width: 120px; height: 120px; border-radius: 50%; }
+  .sq { width: 120px; height: 120px; border-radius: 27px; }
+  .small { width: 72px; height: 72px; border-radius: 17px; }
+  .mono { width: 96px; height: 96px; border-radius: 21px; background: #DFD8CE; }
+  .mono-small { width: 72px; height: 72px; border-radius: 17px; background: #DFD8CE; }
+  .msk svg { width: 100%; height: 100%; display: block; }
+  details { margin-top: 14px; }
+  summary { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+  pre {
+    margin: 10px 0 0; padding: 14px 16px; background: #2B2723; color: #E8DCCF;
+    border-radius: 10px; font-size: 11px; line-height: 1.6; overflow: auto; max-height: 360px;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  .palette { display: flex; gap: 10px; margin: 4px 0 30px; flex-wrap: wrap; }
+  .swatch { width: 110px; }
+  .swatch .chip { height: 44px; border-radius: 9px; border: 1px solid rgba(0,0,0,.06); }
+  .swatch span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 5px; }
+</style>
+</head>
+<body>
+
+<h1>心绪日历 · App icon 设计参考</h1>
+<p class="lead">
+  目标：一眼看出「日历」，同时保留产品原有的「一天可以有多种颜色」的识别点。<br>
+  页面里的图形都是内联 SVG，可以直接复制源码；外层预览只是套用启动器遮罩，不参与导出。
+</p>
+
+<div class="spec">
+  <div><b>画布</b>108 × 108 dp（viewBox 0 0 108 108）</div>
+  <div><b>可见区</b>中心 72 × 72，启动器按圆形 / 方圆形遮罩裁切</div>
+  <div><b>安全区</b>中心直径 66 的圆，主要内容别超出</div>
+  <div><b>桌面尺寸</b>48 dp 下仍要能读出主体，别依赖细线</div>
+  <div><b>输出</b>前景 + monochrome 两张 VectorDrawable</div>
+</div>
+
+<div class="palette" id="palette"></div>
+<div id="out"></div>
+
+<script>
+const C = {
+  bg: '#F5EDE6', paper: '#FFFDF9', ink: '#2E2A26',
+  rose: '#E689B0', amber: '#CFA63C', sky: '#53B2C7',
+  cell: '#DCD2C7'
+};
+const MINO = '#1F1B16';
+
+// 每个方案返回 SVG 内部内容；mono=true 时换成单色剪影（背景透明、纸面透明）。
+const schemes = [
+  {
+    id: 'A',
+    name: 'A · 「日」字 + 三色横',
+    note: '用「日」字的骨架同时表达日历和“日子”，中间一横换成三色带 —— 一个符号里同时有日期和颜色，元素最少，48dp 下最稳。',
+    body: (m) => `
+  <rect width="108" height="108" fill="${m ? 'none' : C.bg}"/>
+  <rect x="30.5" y="26" width="47" height="56" rx="9"
+        fill="${m ? 'none' : C.paper}" stroke="${m ? MINO : C.ink}" stroke-width="5.5"/>
+  <rect x="33.5" y="49" width="13.3" height="7" rx="1.5" fill="${m ? MINO : C.rose}"/>
+  <rect x="46.8" y="49" width="13.3" height="7" fill="${m ? MINO : C.amber}"/>
+  <rect x="60.1" y="49" width="13.4" height="7" rx="1.5" fill="${m ? MINO : C.sky}"/>`
+  },
+  {
+    id: 'B',
+    name: 'B · 日历页 + 右侧三色索引签',
+    note: '日历是主体，右侧三条彩色索引签像“给日子做了标记”，比把颜色塞进日历格里更轻，圆遮罩下也不会被裁。',
+    body: (m) => `
+  <rect width="108" height="108" fill="${m ? 'none' : C.bg}"/>
+  <rect x="26" y="28" width="48" height="50" rx="10"
+        fill="${m ? 'none' : C.paper}" stroke="${m ? MINO : C.ink}" stroke-width="5"/>
+  <line x1="40" y1="22" x2="40" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="60" y1="22" x2="60" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="32" y1="40" x2="68" y2="40" stroke="${m ? MINO : C.ink}" stroke-width="3.6" stroke-linecap="round"/>
+  <rect x="71" y="43" width="12" height="6.5" rx="3.25" fill="${m ? MINO : C.rose}"/>
+  <rect x="71" y="52" width="12" height="6.5" rx="3.25" fill="${m ? MINO : C.amber}"/>
+  <rect x="71" y="61" width="12" height="6.5" rx="3.25" fill="${m ? MINO : C.sky}"/>`
+  },
+  {
+    id: 'C',
+    name: 'C · 日历里被涂色的一天',
+    note: '最直白：日历格子里有一行是彩色的，说的就是“这一天涂了好几种颜色”。图形结构清楚，但比 A 更依赖格子细节。',
+    body: (m) => `
+  <rect width="108" height="108" fill="${m ? 'none' : C.bg}"/>
+  <rect x="27" y="28" width="54" height="54" rx="11"
+        fill="${m ? 'none' : C.paper}" stroke="${m ? MINO : C.ink}" stroke-width="5"/>
+  <line x1="42" y1="22" x2="42" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="66" y1="22" x2="66" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="33" y1="40" x2="75" y2="40" stroke="${m ? MINO : C.ink}" stroke-width="3.6" stroke-linecap="round"/>
+  <rect x="37" y="47" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="49" y="47" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="61" y="47" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="37" y="56" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="61" y="56" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="48" y="54" width="12" height="4" rx="1.2" fill="${m ? MINO : C.rose}"/>
+  <rect x="48" y="58" width="12" height="4" fill="${m ? MINO : C.amber}"/>
+  <rect x="48" y="62" width="12" height="4" rx="1.2" fill="${m ? MINO : C.sky}"/>
+  <rect x="37" y="66" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="49" y="66" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>
+  <rect x="61" y="66" width="6" height="6" rx="1.6" fill="${m ? MINO : C.cell}"/>`
+  },
+  {
+    id: 'D',
+    name: 'D · 日历页里的三色心',
+    note: '心形是三色的，外面套一张日历页 —— “心情是有颜色的”说得最足。代价是心形在三色横切时会比前三个方案更碎一点。',
+    body: (m) => `
+  <rect width="108" height="108" fill="${m ? 'none' : C.bg}"/>
+  <rect x="29" y="28" width="50" height="52" rx="11"
+        fill="${m ? 'none' : C.paper}" stroke="${m ? MINO : C.ink}" stroke-width="5"/>
+  <line x1="43" y1="22" x2="43" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="65" y1="22" x2="65" y2="34" stroke="${m ? MINO : C.ink}" stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="35" y1="40" x2="73" y2="40" stroke="${m ? MINO : C.ink}" stroke-width="3.6" stroke-linecap="round"/>
+  <defs>
+    <clipPath id="heartD">
+      <path d="M54 64 C54 64 42 56.5 42 50 C42 46 44.8 43.5 47.8 43.5 C50 43.5 53 44.8 54 47 C55 44.8 58 43.5 60.2 43.5 C63.2 43.5 66 46 66 50 C66 56.5 54 64 54 64 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#heartD)">
+    <rect x="40" y="42" width="28" height="8" fill="${m ? MINO : C.rose}"/>
+    <rect x="40" y="50" width="28" height="8" fill="${m ? MINO : C.amber}"/>
+    <rect x="40" y="58" width="28" height="8" fill="${m ? MINO : C.sky}"/>
+  </g>`
+  }
+];
+
+// 色板
+const swatches = [
+  ['暖米背景', C.bg], ['纸面', C.paper], ['墨色', C.ink],
+  ['玫瑰', C.rose], ['琥珀', C.amber], ['晴空', C.sky]
+];
+document.getElementById('palette').innerHTML = swatches.map(([n, c]) =>
+  `<div class="swatch"><div class="chip" style="background:${c}"></div><span>${n} ${c}</span></div>`
+).join('');
+
+// 预览 + 源码
+const out = document.getElementById('out');
+for (const s of schemes) {
+  const wrap = (mono, viewBox) =>
+    `<svg viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg">${s.body(mono)}</svg>`;
+  const visible = '18 18 72 72';
+  const full = '0 0 108 108';
+
+  const section = document.createElement('section');
+  section.className = 'scheme';
+  section.innerHTML = `
+    <h2>${s.name}</h2>
+    <p class="note">${s.note}</p>
+    <div class="row">
+      <div class="item"><div class="msk circle">${wrap(false, visible)}</div><span>圆形遮罩</span></div>
+      <div class="item"><div class="msk sq">${wrap(false, visible)}</div><span>方圆形遮罩</span></div>
+      <div class="item"><div class="msk small">${wrap(false, full)}</div><span>48dp</span></div>
+      <div class="item"><div class="mono">${wrap(true, visible)}</div><span>monochrome</span></div>
+      <div class="item"><div class="mono-small">${wrap(true, full)}</div><span>mono 48dp</span></div>
+    </div>
+    <details>
+      <summary>展开 SVG 源码（viewBox 0 0 108 108）</summary>
+      <pre></pre>
+    </details>`;
+  section.querySelector('pre').textContent =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">` +
+    s.body(false).replace(/\n  /g, '\n    ') +
+    `\n</svg>`;
+  out.appendChild(section);
+}
+</script>
+</body>
+</html>

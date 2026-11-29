@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -189,10 +189,12 @@ fun ColorLabScreen(onClose: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            // Dialog 是 decorFitsSystemWindows = false（要盖住全屏），所以状态栏这一条得自己让出来，
-            // 否则"调色盘"这个标题会被时间/电量压住。
-            .statusBarsPadding()
-            // 键盘弹出时整页跟着上移 —— Dialog 自己不会让位，不加这句色号/名字框会被键盘盖住。
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            // 键盘弹出时整页跟着上移，避免色号/名字框被键盘盖住。
             .imePadding()
             // 点空白处收掉焦点。关掉键盘之后焦点还赖在输入框里，这个页面之前最别扭的就是这点。
             .pointerInput(Unit) {
@@ -201,7 +203,7 @@ fun ColorLabScreen(onClose: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {

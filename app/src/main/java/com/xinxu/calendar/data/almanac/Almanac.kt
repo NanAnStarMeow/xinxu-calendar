@@ -80,6 +80,18 @@ private val SHORT_NAMES = mapOf(
 object Almanac {
 
     /**
+     * 农历年份的说法（干支 + 生肖），如「丙午马年」。
+     *
+     * 首页报头只显示到「年」这一级，所以这里取**当月 15 号**所在的农历年作为这一页的
+     * 代表：春节落在 1 月下旬到 2 月中旬，用 1 号会让 2 月整月都还显示上一个农历年
+     * （明明已经过年了），用月中则和这个月大多数日子的年份一致。
+     */
+    fun lunarYearName(date: LocalDate): String {
+        val lunar = Solar.fromYmd(date.year, date.monthValue, date.dayOfMonth).lunar
+        return "${lunar.yearInGanZhi}${lunar.yearShengXiao}年"
+    }
+
+    /**
      * 一次纯计算，没有缓存 —— 调用方自己 remember。
      *
      * 42 个格子各算一次的开销实测可以接受（微秒级）；真到了要优化的那天，

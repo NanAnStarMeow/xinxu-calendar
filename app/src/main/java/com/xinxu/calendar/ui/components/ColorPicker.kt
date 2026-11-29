@@ -1,9 +1,13 @@
 package com.xinxu.calendar.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,26 +15,54 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xinxu.calendar.data.Palette
 import com.xinxu.calendar.data.PaletteColor
+import com.xinxu.calendar.ui.motion.XinxuMotion
 import com.xinxu.calendar.ui.theme.contrastOn
 import com.xinxu.calendar.ui.theme.currentColor
 
 /** 一行放几个。6 × 2 = 12，正好一整块色板，不需要滚动 —— 滚动就违背"三步内记完"了。 */
 private const val DOTS_PER_ROW = 6
 
-private val DOT_SIZE = 40.dp
+/**
+ * 色点的**布局尺寸**。
+ *
+ * 选中时视觉上会放大到 43dp，但布局尺寸恒定 38dp —— 靠 `graphicsLayer` 缩放，
+ * 不改 `size()`。改了的话整行其它色点会被挤走，一次点击让整块面板跳一下，比不做动画更糟。
+ */
+private val DOT_SIZE = 38.dp
+
+/** 选中时的视觉缩放。38 × 1.08 ≈ 41dp。 */
+// 2026-11-29：从 1.12 收到 1.08。外框从圆改成方之后，四个角会实实在在顶到相邻的
+// 方框上（圆形的角是空的，不会碰），108% 刚好给上下、左右各留 3~4dp 的缝。
+private const val DOT_SELECTED_SCALE = 1.08f
+
+/** 未选中是圆（19dp ≈ 半径），选中变成圆角方块。 */
+private val CORNER_IDLE = 19.dp
+private val CORNER_SELECTED = 13.dp
 
 /**
  * 十二色常驻取色面板。
@@ -41,18 +73,29 @@ private val DOT_SIZE = 40.dp
  *
  * 不做文字标签：颜色是给人**认**的，不是给人读的。选了之后下方卡片会写出颜色的名字，
  * 第一次不认识、第二次就认识了。真写 12 个标签，这块面板会高一倍、也更像一张表单。
+ *
+ * ## 2026-11-26：形状跟着状态走
+ *
+ * 选中时圆点会"鼓"出来、并从圆变成圆角方块，外面套两道环（底色 + 主题色），勾淡入。
+ * 形状本身在说话：**圆的是「可选」，方的是「已经选上」** —— 比只加一圈描边清楚得多。
+ *
+ * @param onDotBounds 色点在屏幕上的位置（root 坐标）。涂色时的"飞行点"要从这里起飞，
+ *   所以由外面拿走去算起点。传 null 就不测。
  */
 @Composable
 fun ColorPicker(
     selectedIds: List<String>,
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onDotBounds: ((String, Rect) -> Unit)? = null,
 ) {
     val rows = Palette.colors.chunked(DOTS_PER_ROW)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        // 2026-11-29：两行间距 8 → 16dp。选中态的外框是方形，上下相邻两个都选中时
+        // 方框会沿直边相撞；圆形时角是空的，8dp 才够。
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         rows.forEach { row ->
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -65,6 +108,7 @@ fun ColorPicker(
                             color = color,
                             selected = color.id in selectedIds,
                             onClick = { onToggle(color.id) },
+                            onBounds = onDotBounds,
                         )
                     }
                 }
@@ -78,30 +122,101 @@ private fun ColorDot(
     color: PaletteColor,
     selected: Boolean,
     onClick: () -> Unit,
+    onBounds: ((String, Rect) -> Unit)? = null,
 ) {
     val fill = color.currentColor()
-    val ringColor = MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
+
+    val scale by animateFloatAsState(
+        targetValue = if (selected) DOT_SELECTED_SCALE else 1f,
+        animationSpec = XinxuMotion.spatial(),
+        label = "dotScale",
+    )
+    val corner: Dp by animateDpAsState(
+        targetValue = if (selected) CORNER_SELECTED else CORNER_IDLE,
+        animationSpec = XinxuMotion.spatial(),
+        label = "dotCorner",
+    )
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = XinxuMotion.effects(),
+        label = "dotCheck",
+    )
+
+    // 按下去的那一下要**立刻**有反应，这一层比选中动画快、幅度也小。
+    // 关掉默认 indication 自己管 —— 默认涟漪是矩形边界的，和这里的圆角形状对不齐。
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = XinxuMotion.spatial(),
+        label = "dotPress",
+    )
 
     Box(
         modifier = Modifier
             .size(DOT_SIZE)
-            .clip(CircleShape)
+            .onGloballyPositioned { coords -> onBounds?.invoke(color.id, coords.boundsInRoot()) }
+            .graphicsLayer {
+                val s = scale * pressScale
+                scaleX = s
+                scaleY = s
+            }
+            // 两道环必须画在 clip **之前**：它在裁剪层外面，才不会被自己的圆角裁掉。
+            //
+            // 2026-11-29：外框从圆改成**圆角方形**，和里面那块"已经选上"的方形对齐
+            // （用户拿 P1/P2 指出的：里面方、外面圆，两种形状在说话）。圆角跟着
+            // `corner` 一起动画，所以从圆变方的过程里内外始终是同一个形状。
+            .drawBehind {
+                if (selected) {
+                    val r = size.minDimension / 2f
+                    val gap = 2.dp.toPx()
+                    val ringWidth = 1.5.dp.toPx()
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    // 内圈是"缝"（底色），外圈是主题色；两个 rect 各自往外挪，和原来的双圆环同构。
+                    fun ring(half: Float, cornerRadius: Float, color: Color, width: Float) {
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(center.x - half, center.y - half),
+                            size = Size(half * 2, half * 2),
+                            cornerRadius = CornerRadius(cornerRadius),
+                            style = Stroke(width = width),
+                        )
+                    }
+                    ring(r + gap, corner.toPx() + gap, scheme.surface, 2.dp.toPx())
+                    ring(
+                        half = r + gap + ringWidth,
+                        cornerRadius = corner.toPx() + gap + ringWidth,
+                        color = scheme.primary,
+                        width = ringWidth,
+                    )
+                }
+            }
+            .clip(RoundedCornerShape(corner))
             .background(fill)
-            .then(
-                // 选中的颜色套一圈深色环。环画在圆内边缘，所以圆本身不变大、不会把整行挤歪。
-                if (selected) Modifier.border(2.5.dp, ringColor, CircleShape) else Modifier,
-            )
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
-            CheckMark(color = contrastOn(fill))        }
+        // 勾跟着形状一起淡入 + 从 0.5 倍放大到原大，落定时间和圆变方一致。
+        CheckMark(
+            color = contrastOn(fill),
+            modifier = Modifier.graphicsLayer {
+                alpha = checkAlpha
+                val s = 0.5f + 0.5f * checkAlpha
+                scaleX = s
+                scaleY = s
+            },
+        )
     }
 }
 
 @Composable
-private fun CheckMark(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
+private fun CheckMark(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
         drawPath(
@@ -119,4 +234,3 @@ private fun CheckMark(color: Color) {
         )
     }
 }
-

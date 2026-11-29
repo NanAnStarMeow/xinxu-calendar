@@ -1,5 +1,7 @@
 package com.xinxu.calendar.data
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import java.time.YearMonth
 
 /**
@@ -84,7 +86,7 @@ fun MonthStats.verdict(mode: StatsMode): Verdict {
  */
 private data class Counts(val count: TemperatureTally, val lead: TemperatureTally)
 
-private fun countTemperatures(days: List<DayEntry>): Counts {
+private fun countTemperatures(days: List<DayEntry>, overrides: Map<String, Long>): Counts {
     var countWarm = 0
     var countCool = 0
     var countNeutral = 0
@@ -95,7 +97,10 @@ private fun countTemperatures(days: List<DayEntry>): Counts {
     for (day in days) {
         day.colorIds.forEachIndexed { index, id ->
             val isLead = index == 0
-            when (Palette.byId(id)?.temperature) {
+            // 2026-11-29：按**颜色本身**判断，不再按 id 的出厂分类 ——
+            // 用户把某个 warm_* 改成蓝色之后，统计要跟着眼睛走。
+            val color = colorOf(day, id, overrides) ?: return@forEachIndexed
+            when (temperatureOf(color)) {
                 ColorTemperature.WARM -> {
                     countWarm++
                     if (isLead) leadWarm++
@@ -108,7 +113,6 @@ private fun countTemperatures(days: List<DayEntry>): Counts {
                     countNeutral++
                     if (isLead) leadNeutral++
                 }
-                null -> Unit
             }
         }
     }
@@ -116,6 +120,18 @@ private fun countTemperatures(days: List<DayEntry>): Counts {
         count = TemperatureTally(countWarm, countCool, countNeutral),
         lead = TemperatureTally(leadWarm, leadCool, leadNeutral),
     )
+}
+
+/**
+ * 一条记录里某个颜色**当时**的样子。冷暖只看色相 / 彩度，所以取浅色值就够。
+ *
+ * 快照优先（涂色那一刻的颜色）；老记录没有快照时回退到用户覆盖后的色板，
+ * 再回退到出厂值 —— 和 `recordColor` 的显示顺序一致。
+ */
+private fun colorOf(day: DayEntry, id: String, overrides: Map<String, Long>): Color? {
+    day.colorSnapshots[id]?.let { return Color(it.light.toInt()) }
+    val base = Palette.byId(id) ?: return null
+    return Color(overrides[id]?.toInt() ?: base.light.toArgb())
 }
 
 /**
@@ -133,9 +149,13 @@ data class YearTally(
         if (mode == StatsMode.BY_COLOR_COUNT) byColorCount else byDayLead
 }
 
-fun computeYearTally(entries: List<DayEntry>, year: Int): YearTally {
+fun computeYearTally(
+    entries: List<DayEntry>,
+    year: Int,
+    overrides: Map<String, Long> = emptyMap(),
+): YearTally {
     val days = entries.filter { it.date.year == year && it.colorIds.isNotEmpty() }
-    val counts = countTemperatures(days)
+    val counts = countTemperatures(days, overrides)
     return YearTally(
         byColorCount = counts.count,
         byDayLead = counts.lead,
@@ -143,12 +163,16 @@ fun computeYearTally(entries: List<DayEntry>, year: Int): YearTally {
     )
 }
 
-fun computeMonthStats(entries: List<DayEntry>, yearMonth: YearMonth): MonthStats {
+fun computeMonthStats(
+    entries: List<DayEntry>,
+    yearMonth: YearMonth,
+    overrides: Map<String, Long> = emptyMap(),
+): MonthStats {
     val days = entries
         .filter { YearMonth.from(it.date) == yearMonth && it.colorIds.isNotEmpty() }
         .sortedBy { it.date }
 
-    val counts = countTemperatures(days)
+    val counts = countTemperatures(days, overrides)
 
     return MonthStats(
         yearMonth = yearMonth,

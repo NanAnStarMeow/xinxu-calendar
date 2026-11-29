@@ -25,6 +25,12 @@ data class PaletteColor(
     val meaning: String,
     val light: Color,
     val dark: Color,
+    /**
+     * 出厂色板里的冷暖归类。
+     *
+     * 2026-11-29 起统计**不再直接用它**（用户改色后 id 不变、颜色会变），
+     * 而是用 [temperatureOf] 按记录里的实际颜色判断。这里保留为出厂基准。
+     */
     val temperature: ColorTemperature,
 )
 
@@ -173,3 +179,40 @@ fun PaletteColor.defaultSnapshot(): ColorSnapshot = ColorSnapshot(
     light = light.toArgb().toLong() and 0xFFFFFFFFL,
     dark = dark.toArgb().toLong() and 0xFFFFFFFFL,
 )
+
+/**
+ * 按一个颜色**看起来的样子**判断冷暖。
+ *
+ * ## 为什么不再直接用 [PaletteColor.temperature]
+ *
+ * 2026-11-29 用户反馈：把一个 `warm_*` 颜色改成了蓝色，统计里那片蓝色仍然算「暖」。
+ * 原因是旧口径按 id 的固定字段算 —— id 是身份，不随色值变。现在改为按**实际颜色**
+ * 判断：色相、彩度比 id 更接近眼睛看到的东西。
+ *
+ * ## 阈值怎么定的
+ *
+ * 用 OKLCH 把出厂十二色量了一遍（[Oklch.from]）：
+ *
+ * | 归类 | 色相 |
+ * |---|---|
+ * | 暖 | 玫瑰 353.8°、朱红 35.6°、蜜橘 57°、琥珀 87.1°、焦糖 44° |
+ * | 冷 | 苔绿 131°、薄荷 167°、晴空 214.4°、深海 252.4°、雾紫 298.9° |
+ * | 中性 | 云灰 C=0.009、石墨 C=0.014 |
+ *
+ * 所以：彩度低于 [NEUTRAL_CHROMA] 算中性（灰就是灰，不该硬分冷暖）；其余按色相，
+ * `330°..360°` 和 `0°..90°` 是暖（红橙黄），`90°..330°` 是冷（绿青蓝紫）。
+ * 这套阈值让**出厂十二色的统计结果与旧版完全一致**，改的只是「用户改色之后」的判断。
+ */
+private const val NEUTRAL_CHROMA = 0.03
+private const val WARM_HUE_MAX = 90.0
+private const val WARM_HUE_MIN = 330.0
+
+fun temperatureOf(color: Color): ColorTemperature {
+    val oklch = Oklch.from(color)
+    if (oklch.c < NEUTRAL_CHROMA) return ColorTemperature.NEUTRAL
+    return if (oklch.h <= WARM_HUE_MAX || oklch.h >= WARM_HUE_MIN) {
+        ColorTemperature.WARM
+    } else {
+        ColorTemperature.COOL
+    }
+}
