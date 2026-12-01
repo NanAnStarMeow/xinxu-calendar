@@ -52,6 +52,9 @@ private const val DOTS_PER_ROW = 6
  *
  * 选中时视觉上会放大到 43dp，但布局尺寸恒定 38dp —— 靠 `graphicsLayer` 缩放，
  * 不改 `size()`。改了的话整行其它色点会被挤走，一次点击让整块面板跳一下，比不做动画更糟。
+ *
+ * 2026-12-01：改成 [ColorPicker] 的参数默认值 —— 小屏 / 小窗 / 大字号把高度吃紧时，
+ * 面板要能把它缩到 30dp 换空间。
  */
 private val DOT_SIZE = 38.dp
 
@@ -60,9 +63,9 @@ private val DOT_SIZE = 38.dp
 // 方框上（圆形的角是空的，不会碰），108% 刚好给上下、左右各留 3~4dp 的缝。
 private const val DOT_SELECTED_SCALE = 1.08f
 
-/** 未选中是圆（19dp ≈ 半径），选中变成圆角方块。 */
-private val CORNER_IDLE = 19.dp
-private val CORNER_SELECTED = 13.dp
+/** 未选中是圆（半径 = 边长一半），选中变成圆角方块（≈ 边长的 0.34）。 */
+private const val CIRCLE_FRACTION = 0.5f
+private const val SQUARE_CORNER_FRACTION = 0.34f
 
 /**
  * 十二色常驻取色面板。
@@ -81,6 +84,8 @@ private val CORNER_SELECTED = 13.dp
  *
  * @param onDotBounds 色点在屏幕上的位置（root 坐标）。涂色时的"飞行点"要从这里起飞，
  *   所以由外面拿走去算起点。传 null 就不测。
+ * @param dotSize 色点的布局边长。默认 38dp；紧凑布局（小窗 / 大字号）传 30dp。
+ * @param rowSpacing 两行之间的间距。默认 16dp；紧凑布局传 10dp。
  */
 @Composable
 fun ColorPicker(
@@ -88,6 +93,8 @@ fun ColorPicker(
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
     onDotBounds: ((String, Rect) -> Unit)? = null,
+    dotSize: Dp = DOT_SIZE,
+    rowSpacing: Dp = 16.dp,
 ) {
     val rows = Palette.colors.chunked(DOTS_PER_ROW)
 
@@ -95,7 +102,7 @@ fun ColorPicker(
         modifier = modifier.fillMaxWidth(),
         // 2026-11-29：两行间距 8 → 16dp。选中态的外框是方形，上下相邻两个都选中时
         // 方框会沿直边相撞；圆形时角是空的，8dp 才够。
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(rowSpacing),
     ) {
         rows.forEach { row ->
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -107,6 +114,7 @@ fun ColorPicker(
                         ColorDot(
                             color = color,
                             selected = color.id in selectedIds,
+                            dotSize = dotSize,
                             onClick = { onToggle(color.id) },
                             onBounds = onDotBounds,
                         )
@@ -121,6 +129,7 @@ fun ColorPicker(
 private fun ColorDot(
     color: PaletteColor,
     selected: Boolean,
+    dotSize: Dp,
     onClick: () -> Unit,
     onBounds: ((String, Rect) -> Unit)? = null,
 ) {
@@ -132,8 +141,9 @@ private fun ColorDot(
         animationSpec = XinxuMotion.spatial(),
         label = "dotScale",
     )
+    val cornerTarget = if (selected) dotSize * SQUARE_CORNER_FRACTION else dotSize * CIRCLE_FRACTION
     val corner: Dp by animateDpAsState(
-        targetValue = if (selected) CORNER_SELECTED else CORNER_IDLE,
+        targetValue = cornerTarget,
         animationSpec = XinxuMotion.spatial(),
         label = "dotCorner",
     )
@@ -155,7 +165,7 @@ private fun ColorDot(
 
     Box(
         modifier = Modifier
-            .size(DOT_SIZE)
+            .size(dotSize)
             .onGloballyPositioned { coords -> onBounds?.invoke(color.id, coords.boundsInRoot()) }
             .graphicsLayer {
                 val s = scale * pressScale
@@ -204,6 +214,7 @@ private fun ColorDot(
         // 勾跟着形状一起淡入 + 从 0.5 倍放大到原大，落定时间和圆变方一致。
         CheckMark(
             color = contrastOn(fill),
+            markSize = dotSize * 0.47f,
             modifier = Modifier.graphicsLayer {
                 alpha = checkAlpha
                 val s = 0.5f + 0.5f * checkAlpha
@@ -215,8 +226,12 @@ private fun ColorDot(
 }
 
 @Composable
-private fun CheckMark(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(18.dp)) {
+private fun CheckMark(
+    color: Color,
+    modifier: Modifier = Modifier,
+    markSize: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(markSize)) {
         val w = size.width
         val h = size.height
         drawPath(

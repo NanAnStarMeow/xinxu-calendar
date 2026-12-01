@@ -2528,7 +2528,7 @@ key 管的是"参数变了才重算"，它不会替你盯住数据源的写入�
 | 依赖源 | 阿里云 Maven 镜像优先（实测 2.81 MB/s，比 Maven Central 直连快 5.4×） |
 | 模拟器 | Android 16 (API 36) AVD `xinxu36`（**对齐用户的魅族 21 Pro**，桌面快捷方式 `Android 模拟器 xinxu36.lnk` 一键启动）。原先的 Android 17 AVD `hello37` 已于 2026-10-04 删除，回收 16.49 GB |
 | 验证过的设备 | **魅族 21 Pro 真机**（`<真机序列号>`，Android 16 / arm64-v8a / 1368×3192 / 密度 3.5 → 391×912 dp，输入法是讯飞）与 AVD `xinxu36`。真机上验过：冷启动、涂色、统计页、备注编辑（点铅笔 → 输入 → 收起）、`am force-stop` 后记录仍在、0.1.1 → 0.1.2 覆盖安装且 `firstInstallTime` 不变 |
-| 签名 | `keystore/xinxu-release.jks` + `keystore.properties`（**都不进 git**：泄漏等于别人能冒充你发升级包；丢了就只能卸载重装、记录全没）。release 开 R8 + 资源压缩，0.1.2 包体 **1.24 MB**（debug 版 11.64 MB） |
+| 签名 | `keystore/xinxu-release.jks` + `keystore.properties`（**都不进 git**：泄漏等于别人能冒充你发升级包；丢了就只能卸载重装、记录全没）。release 开 R8 + 资源压缩，0.1.2 包体 **1.24 MB**（debug 版 11.64 MB）。**日常安装包就是 `assembleRelease`**（2026-10-19 起，决策 76，0.61 起包体约 1.5 MB）；`daily` 变体留作不混淆的备用包 |
 | 版本管理 | git，远程 `github.com/An431022/xinxu-calendar`（**私有**）。`docs/screenshots/real/` 放真机截图、**不进版本库**（上面有真实心情记录） |
 | Shell | PowerShell 7.6.6 |
 | Android Studio | ❌ 未安装 —— 命令行 Gradle + adb 已能完成编译、安装、截图全流程 |

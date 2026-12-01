@@ -53,6 +53,7 @@ cd xinxu-calendar
 
 需要 JDK 17+ 与 Android SDK（platform 37、build-tools 37）。
 
+日常安装包是 `./gradlew :app:assembleRelease`（R8 + 资源压缩，约 1.5 MB）；`assembleDebug` 只用来调试。
 正式包需要 `keystore.properties` 指向一个签名密钥；没有它也能构建 debug 版，只是 `assembleRelease` 会因为没有签名配置而失败。
 
 ## 隐私

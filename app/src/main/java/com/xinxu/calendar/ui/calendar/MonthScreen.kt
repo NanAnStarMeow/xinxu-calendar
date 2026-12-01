@@ -1,3 +1,6 @@
+
+
+
 package com.xinxu.calendar.ui.calendar
 
 import androidx.activity.compose.BackHandler
@@ -5,17 +8,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -33,6 +41,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +129,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -146,6 +159,8 @@ import com.xinxu.calendar.ui.stats.YearScreen
 import com.xinxu.calendar.ui.motion.HorizontalSlidePage
 import com.xinxu.calendar.ui.motion.XinxuMotion
 import com.xinxu.calendar.ui.theme.Accents
+import com.xinxu.calendar.ui.theme.HomeLayout
+import com.xinxu.calendar.ui.theme.LayoutStore
 import com.xinxu.calendar.ui.theme.PaletteOverrideStore
 import com.xinxu.calendar.ui.theme.currentColor
 import com.xinxu.calendar.ui.theme.currentSnapshot
@@ -610,32 +625,83 @@ fun MonthScreen(modifier: Modifier = Modifier) {
             .fillMaxSize()
             .onGloballyPositioned { layerOrigin = it.positionInRoot() },
     ) {
+    // 用 BoxWithConstraints 拿这一屏的可用宽高（已扣掉 scaffold 的系统栏内边距）。
+    // 小窗 / 分屏 / 系统"显示大小"拉大之后，可用高度会比设计基准（391×912dp）小一大截；
+    // 这时候还按原尺寸摆，六行日历 + 面板就会把屏幕撑破 —— 色盘被裁、备注区被压成一条。
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    // 紧凑模式：可用空间明显小于设计基准时，页头 / 面板一起收一档（见各自的 compact 参数）。
+    val compact = maxHeight < 620.dp || maxWidth < 340.dp
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var weekdayHeightPx by remember { mutableIntStateOf(0) }
+    var panelHeightPx by remember { mutableIntStateOf(0) }
+
+    // 网格能用的高度 = 屏幕高 − 页头 − 周标题 − 面板 − 底部留白；再按"六行"折算，
+    // 反推出这一屏该用的格子高宽比：空间够就 0.75（原样），不够就调大（格子变矮）。
+    // 编辑态 / 索引态有各自的高度逻辑（一行、拉高），不动。
+    val headerH = with(density) { headerHeightPx.toDp() }
+    val weekdayH = with(density) { weekdayHeightPx.toDp() }
+    val panelH = with(density) { panelHeightPx.toDp() }
+    val cellWidth = (maxWidth - 16.dp) / 7
+    val bottomGap = if (compact) 8.dp else 16.dp
+    val gridAvailable = maxHeight - headerH - weekdayH - panelH - bottomGap
+    val perRow = (gridAvailable - 2.dp * 5) / 6
+    val gridCellAspect = if (
+        !noteEditing && !noteIndexOpen && perRow > 0.dp && cellWidth > 0.dp
+    ) {
+        (cellWidth / perRow).coerceIn(CELL_ASPECT, 1.45f)
+    } else {
+        CELL_ASPECT
+    }
+    // 这一屏每格实际能拿到的高度。低于 40dp 时连"数字 + 农历 + 色条"都排不下，
+    // 格子切到 dense：只留数字 + 色条（见 DayCellContent）。
+    val cellHeight = if (gridCellAspect > 0f) cellWidth / gridCellAspect else 0.dp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
     ) {
-        MonthHeader(
-            month = visibleMonth,
-            today = today,
-            onOpenPicker = { pickerOpen = true },
-            onJumpToToday = {
-                selectedDate = today
-                anchorDay = today.dayOfMonth
-                scope.launch { pagerState.animateScrollToPage(INITIAL_PAGE) }
-            },
-            onPrevMonth = {
-                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-            },
-            onNextMonth = {
-                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-            },
-            onOpenStats = { statsMonth = visibleMonth },
-            onOpenSettings = { settingsOpen = true },
-            onOpenColorLab = { colorLabOpen = true },
-        )
+        // 首页布局主题（2026-11-30）：目前两套只差两处控件 —— 页头和底部日面板的头行。
+        // 网格、备注区、色盘、统计页、设置页两套完全共用，所以这里只分叉页头。
+        // `LayoutStore.layout` 是 Compose 状态：在主题页选中另一套，首页当场重组。
+        val homeLayout = LayoutStore.layout
+        val jumpToToday: () -> Unit = {
+            selectedDate = today
+            anchorDay = today.dayOfMonth
+            scope.launch { pagerState.animateScrollToPage(INITIAL_PAGE) }
+        }
 
-        WeekdayHeader()
+        if (homeLayout == HomeLayout.Legacy) {
+            // 「轻简」：2026-11-26 改版前那一排 —— 小标题 + ▾、彩色方块统计、
+            // 齿轮、常驻「今天」文字。翻月只有手势，没有上下月胶囊（旧版就没有）。
+            LegacyMonthHeader(
+                month = visibleMonth,
+                compact = compact,
+                onOpenPicker = { pickerOpen = true },
+                onJumpToToday = jumpToToday,
+                onOpenStats = { statsMonth = visibleMonth },
+                onOpenSettings = { settingsOpen = true },
+                onOpenColorLab = { colorLabOpen = true },
+                modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
+            )
+        } else {
+            MonthHeader(
+                month = visibleMonth,
+                compact = compact,
+                onOpenPicker = { pickerOpen = true },
+                onJumpToToday = jumpToToday,
+                onOpenStats = { statsMonth = visibleMonth },
+                onOpenSettings = { settingsOpen = true },
+                onOpenColorLab = { colorLabOpen = true },
+                modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
+            )
+        }
+
+        WeekdayHeader(
+            compact = compact,
+            modifier = Modifier.onSizeChanged { weekdayHeightPx = it.height },
+        )
 
         // 网格按**自然高度**摆着，不参与压缩 —— 六行格子永远完整。
         //
@@ -786,6 +852,9 @@ fun MonthScreen(modifier: Modifier = Modifier) {
                     dropTargets = dropTargets,
                     // 刚被涂色的日期：那一格在飞行期间同步弹一下。
                     pulseDate = pulseDate,
+                    // 高度吃紧时把格子压扁，给底部面板让位（见上面的 gridCellAspect）。
+                    cellAspect = gridCellAspect,
+                    dense = cellHeight < 40.dp,
                 )
             }
         }
@@ -810,7 +879,8 @@ fun MonthScreen(modifier: Modifier = Modifier) {
         // 让位过程是淡出的（bottomAlpha），淡完才摘掉布局（bottomShown）。
         if (bottomShown && !noteEditing) {
             NoteTagList(
-                entry = store.entryOf(selectedDate),
+                date = selectedDate,
+                entryOf = store::entryOf,
                 expanded = notesFocus,
                 onRequestExpand = { notesFocus = true },
                 onRequestCollapse = { notesFocus = false },
@@ -834,6 +904,7 @@ fun MonthScreen(modifier: Modifier = Modifier) {
                 date = selectedDate,
                 entry = store.entryOf(selectedDate),
                 noteEditing = noteEditing,
+                compact = compact,
                 // 快照由 DayPanel 在组合时算好（currentLight/currentDark 是 @Composable，
                 // 不能在点击回调里调用），这里只管把它写进记录。
                 onToggleColor = { id, snapshot ->
@@ -866,11 +937,13 @@ fun MonthScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .padding(horizontal = 14.dp)
                     .alpha(bottomAlpha)
+                    .onSizeChanged { panelHeightPx = it.height }
                     .then(if (noteEditing) Modifier.weight(1f) else Modifier),
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(bottomGap))
+    }
     }
 
         // 飞行点盖在最上层：它不参与布局，只借用本层的坐标系。
@@ -1095,12 +1168,18 @@ private fun MonthPageOverlay(
 }
 
 /**
- * 顶栏（2026-11-26 按 HTML 预览重排）。
+ * 顶栏（2026-11-26 按 HTML 预览重排；2026-11-30 去掉翻页胶囊、把「今天」固化）。
  *
- * 结构从「一行文字 + 三个按钮」换成两组东西：
- * - 左边是一块**报头**：大号月份数字 + 小「月」字、下面一行「年份 · 农历年份」，
- *   不是本月时再补一颗「回到今天」的小胶囊；
- * - 右边是**操作**：上/下月胶囊、统计、设置。
+ * 结构是两组东西：
+ * - 左边是一块**报头**：大号月份数字 + 小「月」字、下面一行「年份 · 农历年份」；
+ * - 右边是**操作**：今天、统计、设置。
+ *
+ * ## 2026-11-30 的两处改动
+ *
+ * - **删掉上/下月胶囊**：翻月本来就有整屏横滑，再摆两个箭头只是占地方。要跳月就用
+ *   月份标题（打开年月跳转）；
+ * - **「回到今天」收成单字「今」**：它原来只在不是本月时淡入，仍要占着布局、还要靠
+ *   alpha 判断能不能点。现在是一颗常驻的 40dp 圆钮，翻到哪个月都在，反而更好找。
  *
  * 为什么敢把月份放到 54sp：这一屏最常被扫一眼的就是「现在是几月」。日历格里已经有足够多
  * 的小字，报头再小下去就全靠读。数字用的是等宽字距收紧的字重，宽度不会因为换月而抖。
@@ -1108,25 +1187,29 @@ private fun MonthPageOverlay(
 @Composable
 private fun MonthHeader(
     month: YearMonth,
-    today: LocalDate,
     onOpenPicker: () -> Unit,
     onJumpToToday: () -> Unit,
-    onPrevMonth: () -> Unit,
-    onNextMonth: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenColorLab: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** 紧凑布局（小窗 / 小屏 / 大字号）：标题和留白收一档，把高度让给网格与面板。 */
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val showBackToday = YearMonth.from(today) != month
     // 「2026 · 丙午马年」里的农历部分。取当月 15 号：春节在 1 月下旬到 2 月中旬，
     // 用 1 号会让过完年的 2 月仍显示上一个农历年。
     val lunarYear = remember(month) { Almanac.lunarYearName(month.atDay(15)) }
+    val monthNumberSize = if (compact) 36.sp else 48.sp
+    val monthUnitSize = if (compact) 17.sp else 20.sp
+    val metaSize = if (compact) 11.sp else 12.sp
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 14.dp, top = 10.dp),
+            // 顶部留白也收了一档（10 → 6dp）：这一行每省下的几 dp，都直接加给网格下方
+            // 那块备注区 —— 它才是这一屏真正要长内容的地方。紧凑模式再收到 2dp。
+            .padding(start = 20.dp, end = 14.dp, top = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1150,80 +1233,57 @@ private fun MonthHeader(
                     },
                     label = "headlineMonth",
                 ) { shown ->
+                    // 「月」按**基线**跟数字对齐（2026-11-30）：之前两个 Text 按 Bottom 对齐，
+                    // 各自的 descent 不一样大，「月」看起来比数字低一截。基线对齐之后，
+                    // 它的字脚正好落在数字字脚那条线上，和"月"该有的位置一致。
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = shown.monthValue.toString(),
-                            fontSize = 54.sp,
-                            lineHeight = 54.sp,
+                            fontSize = monthNumberSize,
+                            lineHeight = monthNumberSize,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-2).sp,
                             color = scheme.onSurface,
+                            modifier = Modifier.alignByBaseline(),
                         )
                         Text(
                             text = "月",
-                            fontSize = 20.sp,
+                            fontSize = monthUnitSize,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.primary,
-                            modifier = Modifier.padding(start = 1.dp),
+                            modifier = Modifier
+                                .alignByBaseline()
+                                .padding(start = 1.dp),
                         )
                     }
                 }
                 DropdownTriangle(
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp, bottom = 16.dp),
+                    // 数字从 54sp 收到 48sp 后，三角的下边距也跟着收一点，
+                    // 保持在数字底部偏上的那个视觉高度，不再往下坠。
+                    modifier = Modifier.padding(
+                        start = 6.dp,
+                        bottom = if (compact) 8.dp else 11.dp,
+                    ),
                 )
             }
-            // 「回到今天」**常驻占位**，只淡入淡出（2026-11-26 真机反馈修）。
-            //
-            // 原来用 AnimatedVisibility：它一出现就把这一行撑高，于是上面的月份数字和
-            // 右边的按钮组跟着上下跳几像素，消失后又跳回来。现在这颗按钮一直在布局里
-            // （不可见时 alpha=0、且不可点），高度和宽度都按"它在"来算，翻月时不再位移。
-            val backTodayAlpha by animateFloatAsState(
-                targetValue = if (showBackToday) 1f else 0f,
-                animationSpec = XinxuMotion.effects(),
-                label = "backTodayAlpha",
-            )
-            val backTodayScale by animateFloatAsState(
-                targetValue = if (showBackToday) 1f else 0.92f,
-                animationSpec = XinxuMotion.spatial(),
-                label = "backTodayScale",
-            )
+            // 副行只留「年份 · 农历年份」。「回到今天」已经变成右边那颗常驻的「今」，
+            // 不再需要在这行里占位、也不再需要 alpha 的显隐判断。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "${month.year} · ",
-                    fontSize = 12.sp,
+                    fontSize = metaSize,
                     color = scheme.onSurfaceVariant,
                 )
                 Text(
                     text = lunarYear,
-                    fontSize = 12.sp,
+                    fontSize = metaSize,
                     color = scheme.onSurface,
                 )
-                Box(
-                    modifier = Modifier
-                        .padding(start = 6.dp)
-                        .graphicsLayer {
-                            alpha = backTodayAlpha
-                            scaleX = backTodayScale
-                            scaleY = backTodayScale
-                        }
-                        .clip(RoundedCornerShape(50))
-                        .background(scheme.primaryContainer)
-                        // 不可见时不能点：占位只是布局层面的，交互上它不存在。
-                        .clickable(enabled = showBackToday, onClick = onJumpToToday)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = "回到今天",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onPrimaryContainer,
-                    )
-                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MonthSwitchGroup(onPrev = onPrevMonth, onNext = onNextMonth)
+            TodayButton(onClick = onJumpToToday)
             Spacer(Modifier.width(8.dp))
             StatsButton(onClick = onOpenStats)
             Spacer(Modifier.width(4.dp))
@@ -1232,57 +1292,178 @@ private fun MonthHeader(
     }
 }
 
-/** 上/下月：一颗胶囊，里面两个箭头，中间一条细分隔线。 */
+/**
+ * 常驻的「今」：点击回到今天（并把 pager 滑回今天那一页）。
+ *
+ * 40dp 的圆、`surfaceVariant` 浅底，和旁边的齿轮同一档 —— 统计是实心强调，
+ * 这两颗是"次要操作"，不该跟它抢重量。字只有一个，所以字号给到 13sp 才站得住。
+ */
 @Composable
-private fun MonthSwitchGroup(onPrev: () -> Unit, onNext: () -> Unit) {
+private fun TodayButton(onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(
+    Box(
         modifier = Modifier
+            .size(40.dp)
             .clip(RoundedCornerShape(50))
             .background(scheme.surfaceVariant)
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "回到今天" },
+        contentAlignment = Alignment.Center,
     ) {
-        ChevronButton(left = true, onClick = onPrev, tint = scheme.onSurface)
-        Box(
-            Modifier
-                .width(1.dp)
-                .height(16.dp)
-                .background(scheme.outlineVariant.copy(alpha = 0.7f)),
+        Text(
+            text = "今",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
         )
-        ChevronButton(left = false, onClick = onNext, tint = scheme.onSurface)
     }
 }
 
-/** 一个箭头按钮：按下时缩到 0.88，松手弹回。手绘，不引图标库。 */
+/**
+ * 「轻简」布局的页头（2026-11-30 复刻 2026-11-26 改版前那一排）。
+ *
+ * 和 [MonthHeader] 的差别就是这一整行：
+ *
+ * - 标题是 `2026年11月` 一行小字 + ▾，不是 54sp 的大数字 + 农历年副行；
+ * - 统计入口是 2×2 的彩色方块（旧版），不是主题色实心的柱状图；
+ * - 齿轮没有浅色底（旧版）；
+ * - 「今天」是常驻的文字按钮，不是只在非当月出现的"回到今天"胶囊。
+ *
+ * 翻月在这一套里只有手势：旧版就没有上下月胶囊，用户要的"改回去"就是它本来的样子。
+ * 这些控件是**按旧版原样**搬回来的，不在这套里顺手"改良" —— 不然旧酒就变味了。
+ */
 @Composable
-private fun ChevronButton(left: Boolean, onClick: () -> Unit, tint: Color) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val s by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = XinxuMotion.spatial(),
-        label = "chevronPress",
-    )
+private fun LegacyMonthHeader(
+    month: YearMonth,
+    onOpenPicker: () -> Unit,
+    onJumpToToday: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenColorLab: () -> Unit,
+    onOpenSettings: () -> Unit,
+    /** 紧凑布局（小窗 / 小屏 / 大字号）：标题收一档、留白收紧。 */
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 8.dp, top = if (compact) 6.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 标题 + 三角整块可点，打开年月跳转。点击区靠内边距往外撑，理由同新版页头。
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenPicker)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 翻月时标题跟着 pager 的方向滑进来（旧版的水平滑动，不是新版的垂直滑入）。
+            AnimatedContent(
+                targetState = month,
+                transitionSpec = {
+                    val sign = if (targetState > initialState) 1 else -1
+                    (
+                        fadeIn(motionScheme.defaultEffectsSpec<Float>()) +
+                            slideInHorizontally(
+                                motionScheme.defaultSpatialSpec<IntOffset>(),
+                            ) { width -> sign * width / 3 }
+                        ).togetherWith(
+                        fadeOut(motionScheme.fastEffectsSpec<Float>()) +
+                            slideOutHorizontally(
+                                motionScheme.fastSpatialSpec<IntOffset>(),
+                            ) { width -> -sign * width / 4 },
+                    )
+                },
+                label = "legacyMonthTitle",
+            ) { shownMonth ->
+                Text(
+                    text = "${shownMonth.year}年${shownMonth.monthValue}月",
+                    style = if (compact) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.headlineMedium
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            DropdownTriangle(
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        LegacyStatsButton(onClick = onOpenStats)
+        LegacySettingsButton(onClick = onOpenSettings, onLongClick = onOpenColorLab)
+        TextButton(onClick = onJumpToToday) {
+            Text("今天")
+        }
+    }
+}
+
+/**
+ * 旧版的统计入口（2026-10-17 的样子）：一个 2×2 的小方阵，四个格子直接用色板颜色。
+ *
+ * 2026-11-26 改版时它被换成柱状图，理由是"四色小方块太像月视图里的数据"；
+ * 这套布局把它原样请回来，理由也还是那个 —— 轻简就该长最初的样子。
+ */
+@Composable
+private fun LegacyStatsButton(onClick: () -> Unit) {
+    // 先在 remember 里拿到 PaletteColor（普通数据），再在组合里调 currentColor()。
+    // currentColor() 是 @Composable，不能塞进 remember 的 lambda —— 那里不是组合上下文。
+    val swatches = remember {
+        listOf("warm_rose", "warm_amber", "cool_mint", "cool_sky")
+            .mapNotNull { id -> Palette.byId(id) }
+    }.map { it.currentColor() }
+
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .graphicsLayer {
-                scaleX = s
-                scaleY = s
-            }
+            .size(40.dp)
             .clip(RoundedCornerShape(50))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .semantics { contentDescription = if (left) "上个月" else "下个月" },
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "月度统计" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(12.dp)) {
-            val w = size.minDimension * 0.17f
-            val lineX = if (left) size.width * 0.72f else size.width * 0.28f
-            val tipX = if (left) size.width * 0.26f else size.width * 0.74f
-            drawLine(tint, Offset(lineX, 0f), Offset(tipX, size.height / 2f), w, StrokeCap.Round)
-            drawLine(tint, Offset(tipX, size.height / 2f), Offset(lineX, size.height), w, StrokeCap.Round)
+        Canvas(Modifier.size(18.dp)) {
+            if (swatches.isEmpty()) return@Canvas
+            val gap = size.width * 0.16f
+            val cell = (size.width - gap) / 2f
+            val radius = CornerRadius(cell * 0.3f, cell * 0.3f)
+            swatches.take(4).forEachIndexed { index, color ->
+                val x = if (index % 2 == 0) 0f else cell + gap
+                val y = if (index < 2) 0f else cell + gap
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(x, y),
+                    size = Size(cell, cell),
+                    cornerRadius = radius,
+                )
+            }
         }
+    }
+}
+
+/**
+ * 旧版的齿轮：跟 [SettingsButton] 同一个齿轮、同样 40dp 的点击区，但没有那层
+ * `surfaceVariant` 浅底 —— 旧版页头里它和"今天"文字一样是"裸"的。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LegacySettingsButton(onClick: () -> Unit, onLongClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(50))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .semantics { contentDescription = "设置" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        Canvas(Modifier.size(18.dp)) { drawGear(color) }
     }
 }
 
@@ -1397,13 +1578,16 @@ private fun DropdownTriangle(
  * 用它标出周末，和"哪两天不用上班"这件事天然对得上，也不会和色条抢注意力（它只有 10.5sp）。
  */
 @Composable
-private fun WeekdayHeader() {
+private fun WeekdayHeader(
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val weekendColor = Palette.byId("warm_rose")?.currentColor() ?: scheme.onSurfaceVariant
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 4.dp),
     ) {
         WEEKDAY_LABELS.forEachIndexed { index, label ->
             val isWeekend = index >= 5
@@ -1411,7 +1595,7 @@ private fun WeekdayHeader() {
                 text = label,
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
-                fontSize = 10.5.sp,
+                fontSize = if (compact) 10.sp else 10.5.sp,
                 letterSpacing = 0.16.em,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isWeekend) weekendColor.copy(alpha = 0.85f) else scheme.onSurfaceVariant.copy(alpha = 0.62f),
@@ -1437,6 +1621,10 @@ private fun MonthPage(
     dropTargets: MutableMap<LocalDate, Rect>? = null,
     /** 刚被涂色的日期：那一格弹一下（与飞行同时开始）。 */
     pulseDate: LocalDate? = null,
+    /** 折叠态格子高宽比；屏幕高度不够时由 `MonthScreen` 调大，见 [DayCellContent]。 */
+    cellAspect: Float = CELL_ASPECT,
+    /** 行高放不下农历时置 true，见 [DayCellContent] 的 dense。 */
+    dense: Boolean = false,
 ) {
     val grid = remember(month) { MonthGrid.of(month) }
 
@@ -1582,6 +1770,8 @@ private fun MonthPage(
                         enterIndex = enterIndex,
                         dropTargets = dropTargets,
                         pulseOn = pulseDate == date,
+                        cellAspect = cellAspect,
+                        dense = dense,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1610,13 +1800,17 @@ private fun DayCell(
     dropTargets: MutableMap<LocalDate, Rect>? = null,
     /** 刚落到这一格：播一次"跳一下"。 */
     pulseOn: Boolean = false,
+    /** 折叠态格子高宽比；屏幕高度不够时由外层调大，见 [DayCellContent]。 */
+    cellAspect: Float = CELL_ASPECT,
+    /** 行高放不下农历时置 true，见 [DayCellContent] 的 dense。 */
+    dense: Boolean = false,
 ) {
     // 上/下个月补进来的格子：留空，不显示数字。
     // 不画成灰色数字 —— 那会让人以为"这天也能点"，而魅族蓝本也是留白的。
     if (!belongsToMonth) {
         Box(
             modifier = modifier.aspectRatio(
-                CELL_ASPECT + (EXPANDED_CELL_ASPECT - CELL_ASPECT) * indexProgress,
+                cellAspect + (EXPANDED_CELL_ASPECT - cellAspect) * indexProgress,
             ),
         )
         return
@@ -1667,6 +1861,8 @@ private fun DayCell(
         isToday = isToday,
         isSelected = isSelected,
         pulseOn = pulseOn,
+        cellAspect = cellAspect,
+        dense = dense,
         modifier = modifier
             // 位置只在布局变化时上报一次 —— 绝不每帧重算。
             .then(
@@ -1722,6 +1918,16 @@ internal fun DayCellContent(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     /** 刚落到这一格：播一次落地脉冲（涂色飞行点落地的那个"跳一下"）。 */
     pulseOn: Boolean = false,
+    /**
+     * 折叠态格子的高宽比（宽 / 高）。默认 0.75；屏幕高度不够时由 `MonthScreen` 动态调大
+     * —— 格子变矮，把高度让给底部面板（见 `MonthScreen` 里的 `gridCellAspect`）。
+     */
+    cellAspect: Float = CELL_ASPECT,
+    /**
+     * 行高已经被压到放不下农历那一行时置 true：只留数字 + 色条。
+     * 小窗 / 分屏 / 大显示大小下，保日历本体比保农历更重要。
+     */
+    dense: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
 
@@ -1825,7 +2031,7 @@ internal fun DayCellContent(
             .padding(2.dp)
             // 展开态把格子拉高，才能放下 3 条索引 + 一行「…」。
             // 高宽比跟着过渡进度连续变 —— 不能写成布尔二选一，否则进/出索引会"闪"。
-            .aspectRatio(CELL_ASPECT + (EXPANDED_CELL_ASPECT - CELL_ASPECT) * indexProgress),
+            .aspectRatio(cellAspect + (EXPANDED_CELL_ASPECT - cellAspect) * indexProgress),
         // 展开态内容从**顶部**排：数字贴着格子顶部，右上角的色点才会和它同一水平线；
         // 折叠态仍然整块居中（原来的样子）。
         contentAlignment = if (notesExpanded) Alignment.TopCenter else Alignment.Center,
@@ -1914,22 +2120,25 @@ internal fun DayCellContent(
                     )
                 }
             }
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.height(if (dense) 0.dp else 1.dp))
             // 农历 / 节气 / 节日。
             // **空串也占这一行**：否则有节日的格子会比没节日的高一截，整月看下来数字忽高忽低。
-            Text(
-                text = subtitle ?: "",
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // 实心高亮（今天）里跟着前景色走（并压淡），其余就是常规的次要文字色。
-                color = if (isToday) fg.copy(alpha = 0.7f) else scheme.onSurfaceVariant,
-            )
+            // dense（格子被压到只剩数字 + 色条）时整行不占位。
+            if (!dense) {
+                Text(
+                    text = subtitle ?: "",
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // 实心高亮（今天）里跟着前景色走（并压淡），其余就是常规的次要文字色。
+                    color = if (isToday) fg.copy(alpha = 0.7f) else scheme.onSurfaceVariant,
+                )
+            }
             // 色条和索引在过渡中间点交接：前半程色条淡出，后半程索引淡入。
             // 不用布尔二选一 —— 那一下就是"闪现"。
             if (indexProgress < 0.5f) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(if (dense) 2.dp else 3.dp))
                 DayStrip(
                     colors = colors,
                     selected = isSelected,
@@ -2041,10 +2250,11 @@ private fun DayPanel(
     onNoteFocusChanged: (Boolean) -> Unit,
     /** 色点在屏幕上的位置：涂色飞行点从这儿起飞。 */
     onDotBounds: (String, Rect) -> Unit = { _, _ -> },
+    /** 紧凑布局（小窗 / 小屏 / 大字号）：内边距、日期数字、色点一起收一档。 */
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colorIds = entry?.colorIds.orEmpty()
-    val notes = entry?.notes.orEmpty()
     val colors = remember(colorIds) { colorIds.mapNotNull { Palette.byId(it) } }
 
     // 点颜色时要把"这一刻的颜色"一起写进记录（历史不跟着色板变）。
@@ -2057,7 +2267,7 @@ private fun DayPanel(
         modifier = modifier.fillMaxWidth(),
         // 面板是"第二层"：白底 + 阴影浮在背景上（HTML .panel）。
         // 圆角比原来大一圈 —— 它是这一屏体量最大的圆角，小了会显得紧。
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(if (compact) 24.dp else 30.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 12.dp,
     ) {
@@ -2066,84 +2276,32 @@ private fun DayPanel(
                 // 编辑态时面板被压在一个受限高度里（调用方给的是 `weight(1f)`），
                 // 这里必须**吃满**它，下面的输入区才有"剩下的空间"可分。
                 .then(if (noteEditing) Modifier.fillMaxSize() else Modifier)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(
+                    horizontal = if (compact) 12.dp else 18.dp,
+                    vertical = if (compact) 10.dp else 16.dp,
+                ),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 大日期数字：换天时旧数字淡出、新数字从下方弹入（T8）。
-                // 只让数字这一块动 —— 把整行都包进来会连农历一起滑，看着像整块面板在挪。
-                AnimatedContent(
-                    targetState = date,
-                    transitionSpec = {
-                        (
-                            fadeIn(XinxuMotion.effects()) +
-                                slideInVertically(XinxuMotion.spatial()) { it / 3 }
-                            ).togetherWith(fadeOut(XinxuMotion.effects()))
-                    },
-                    label = "panelDayNumber",
-                    modifier = Modifier.weight(1f),
-                ) { shownDate ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = shownDate.dayOfMonth.toString(),
-                            fontSize = 31.sp,
-                            lineHeight = 31.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1).sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = WEEKDAY_NAMES[shownDate.dayOfWeek.value - 1],
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.04.em,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            // 2026-11-29：农历和节日**拆成两行**。
-                            // 原来挤在「二月廿二 · 全国中小学生安全教育日」一行里，
-                            // 长节日会被省略号吃掉（用户在图四里看到的就是这个）。
-                            val almanac = remember(shownDate) { Almanac.of(shownDate) }
-                            val extras = almanac.festivals.ifEmpty { listOfNotNull(almanac.jieQi) }
-                            Text(
-                                text = almanac.lunarText,
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (extras.isNotEmpty()) {
-                                Spacer(Modifier.height(1.dp))
-                                Text(
-                                    text = extras.joinToString("、"),
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    // 节日全名可以占两行；再长就省略 —— 至少不会只剩「全国中…」。
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 这一角是"这一天"级别操作的位置（决策记录第 17 条）。
-                WriteNoteButton(
-                    hasNote = notes.isNotEmpty(),
-                    editing = noteEditing,
-                    onClick = onToggleNoteEditing,
+            // 两套布局在这里分叉：「轻简」把日面板头换回旧版那行（它自带
+            // "涂了什么 · 农历"），并跳过新版那条独立状态行 —— 否则同一句话会说两遍。
+            if (LayoutStore.layout == HomeLayout.Legacy) {
+                LegacyDayPanelHeader(
+                    date = date,
+                    entry = entry,
+                    colors = colors,
+                    noteEditing = noteEditing,
+                    onToggleNoteEditing = onToggleNoteEditing,
+                    compact = compact,
                 )
-            }
-
-            // 状态行：这一天涂了什么。没有就轻声提示一句，不当成"你还没做"。
-            // 写字时**让位**（HTML 里编辑态的 status 也是隐藏的）—— 那点高度全给输入框。
-            if (!noteEditing) {
-                Spacer(Modifier.height(8.dp))
-                DayPanelStatus(entry = entry, colors = colors)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
             } else {
-                Spacer(Modifier.height(10.dp))
+                ClassicDayPanelHeader(
+                    date = date,
+                    entry = entry,
+                    colors = colors,
+                    noteEditing = noteEditing,
+                    onToggleNoteEditing = onToggleNoteEditing,
+                    compact = compact,
+                )
             }
 
             // 编辑时**色盘让位**给输入框，而不是叠在它上面。这样面板总高度基本不变：
@@ -2169,10 +2327,299 @@ private fun DayPanel(
                     selectedIds = colorIds,
                     onToggle = { id -> onToggleColor(id, snapshots[id]) },
                     onDotBounds = onDotBounds,
+                    dotSize = if (compact) 30.dp else 38.dp,
+                    rowSpacing = if (compact) 10.dp else 16.dp,
                 )
             }
         }
     }
+}
+
+/**
+ * 「时尚」布局的日面板头：大日期数字 + 星期 + 农历/节日两行，右上角"写备注"按钮，
+ * 下面接一条独立状态行（这一天涂了什么）。
+ *
+ * 2026-11-30 从 [DayPanel] 里**原样**提出来，只为了让另一套布局
+ * （[LegacyDayPanelHeader]）能占据同一个位置。里面的排版和文案一个字都没改。
+ */
+@Composable
+private fun ClassicDayPanelHeader(
+    date: LocalDate,
+    entry: DayEntry?,
+    colors: List<PaletteColor>,
+    noteEditing: Boolean,
+    onToggleNoteEditing: () -> Unit,
+    /** 紧凑布局：日期数字和三行小字一起收一档。 */
+    compact: Boolean = false,
+) {
+    val notes = entry?.notes.orEmpty()
+
+    val dayNumberSize = if (compact) 34.sp else 42.sp
+    val infoSize = if (compact) 10.5.sp else 11.5.sp
+    val infoLine = if (compact) 11.5.sp else 14.sp
+    // 三行小字（星期 / 农历 / 节日）要跟数字的**顶、底**对齐：给它们一个与数字同高的容器，
+    // 用 SpaceBetween 把首行贴顶、末行贴底 —— 两行时中间空一格，三行时自然均分。
+    // 高度由数字的 lineHeight 换算成 dp（跟着系统字体缩放走），不是写死的 42dp。
+    val dayHeight = with(LocalDensity.current) { dayNumberSize.toDp() }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // 大日期数字：换天时旧数字淡出、新数字从下方弹入（T8）。
+        // 只让数字这一块动 —— 把整行都包进来会连农历一起滑，看着像整块面板在挪。
+        AnimatedContent(
+            targetState = date,
+            transitionSpec = {
+                (
+                    fadeIn(XinxuMotion.effects()) +
+                        slideInVertically(XinxuMotion.spatial()) { it / 3 }
+                    ).togetherWith(fadeOut(XinxuMotion.effects()))
+            },
+            label = "panelDayNumber",
+            modifier = Modifier.weight(1f),
+        ) { shownDate ->
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = shownDate.dayOfMonth.toString(),
+                    fontSize = dayNumberSize,
+                    lineHeight = dayNumberSize,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier.heightIn(min = dayHeight),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    // 行高钉在 14sp：三行正好 42dp，与数字同高 —— 对齐是两边真的等高，
+                    // 不是"看起来差不多"。节日长到两行时 Column 自然长高，仍然首行贴顶、末行贴底。
+                    Text(
+                        text = WEEKDAY_NAMES[shownDate.dayOfWeek.value - 1],
+                        fontSize = infoSize,
+                        lineHeight = infoLine,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.04.em,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // 2026-11-29：农历和节日**拆成两行**。
+                    // 原来挤在「二月廿二 · 全国中小学生安全教育日」一行里，
+                    // 长节日会被省略号吃掉（用户在图四里看到的就是这个）。
+                    val almanac = remember(shownDate) { Almanac.of(shownDate) }
+                    val extras = almanac.festivals.ifEmpty { listOfNotNull(almanac.jieQi) }
+                    Text(
+                        text = almanac.lunarText,
+                        fontSize = infoSize,
+                        lineHeight = infoLine,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (extras.isNotEmpty()) {
+                        Text(
+                            text = extras.joinToString("、"),
+                            fontSize = infoSize,
+                            lineHeight = infoLine,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // 节日全名可以占两行；再长就省略 —— 至少不会只剩「全国中…」。
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 这一角是"这一天"级别操作的位置（决策记录第 17 条）。
+        WriteNoteButton(
+            hasNote = notes.isNotEmpty(),
+            editing = noteEditing,
+            onClick = onToggleNoteEditing,
+        )
+    }
+
+    // 状态行：这一天涂了什么。没有就轻声提示一句，不当成"你还没做"。
+    // 写字时**让位**（HTML 里编辑态的 status 也是隐藏的）—— 那点高度全给输入框。
+    if (!noteEditing) {
+        Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+        DayPanelStatus(entry = entry, colors = colors)
+        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+    } else {
+        Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+    }
+}
+
+/**
+ * 「轻简」布局的日面板头（2026-11-30 复刻 2026-11-26 改版前那一行）。
+ *
+ * 左边一条竖色标（没涂色时是**描边空条**，不跟"涂了云灰"混淆），中间两行：
+ * `11月30日 星期一` / `薄荷 · 农历十月廿二`，右边一支铅笔。
+ *
+ * 它把"涂了什么"和"今天是什么日子"合在第二行里，所以这一套不再单独显示
+ * [DayPanelStatus] —— 两行会说同一件事。
+ */
+@Composable
+private fun LegacyDayPanelHeader(
+    date: LocalDate,
+    entry: DayEntry?,
+    colors: List<PaletteColor>,
+    noteEditing: Boolean,
+    onToggleNoteEditing: () -> Unit,
+    /** 紧凑布局：竖色标和两行字一起收一档。 */
+    compact: Boolean = false,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    val colorIds = entry?.colorIds.orEmpty()
+    val scheme = MaterialTheme.colorScheme
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // **整块**（色标 + 两行字）一起淡着换过去。key 里带上描述文案：点颜色的那一刻
+        // "还没涂色 → 朱红"也值得交代，跟换天一样。
+        AnimatedContent(
+            targetState = Triple(date, colorIds, describeColors(colors)),
+            transitionSpec = {
+                (
+                    fadeIn(motionScheme.fastEffectsSpec<Float>()) +
+                        slideInVertically(
+                            motionScheme.fastSpatialSpec<IntOffset>(),
+                        ) { it / 3 }
+                    ).togetherWith(
+                    fadeOut(motionScheme.fastEffectsSpec<Float>()),
+                )
+            },
+            label = "legacyDayPanel",
+            modifier = Modifier.weight(1f),
+        ) { (shownDate, shownIds, shownColors) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DayColorMarker(
+                    colors = shownIds.mapNotNull { recordColor(entry, it) },
+                    height = if (compact) 34.dp else 42.dp,
+                )
+                Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${shownDate.monthValue}月${shownDate.dayOfMonth}日 " +
+                            WEEKDAY_NAMES[shownDate.dayOfWeek.value - 1],
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = if (compact) 14.sp else TextUnit.Unspecified,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    // 第二行：先说你涂了什么，再补农历 / 节日 —— 记录永远是主角，
+                    // 历法是"顺带告诉你今天是什么日子"。
+                    val almanac = remember(shownDate) { Almanac.of(shownDate) }
+                    val almanacLine = buildString {
+                        append("农历")
+                        append(almanac.lunarText)
+                        val extras = almanac.festivals.ifEmpty { listOfNotNull(almanac.jieQi) }
+                        if (extras.isNotEmpty()) {
+                            append(" · ")
+                            append(extras.joinToString("、"))
+                        }
+                    }
+                    Text(
+                        text = "$shownColors · $almanacLine",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = if (compact) 12.sp else TextUnit.Unspecified,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        LegacyNoteButton(
+            hasNote = entry?.notes?.isNotEmpty() == true,
+            editing = noteEditing,
+            onClick = onToggleNoteEditing,
+        )
+    }
+}
+
+/**
+ * 旧版面板右上角那个"写点什么"的入口：44dp 的触控区，里面一支 19dp 的手绘铅笔。
+ *
+ * 三档颜色是有区别的：写过字用 `onSurface`（不点开也知道这天有东西）、正在写用
+ * `primary`、什么都没写用 `onSurfaceVariant`。
+ */
+@Composable
+private fun LegacyNoteButton(
+    hasNote: Boolean,
+    editing: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        editing -> MaterialTheme.colorScheme.primary
+        hasNote -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            // 图标是手绘的，读屏软件看不见，得自己报个名字。
+            .semantics { contentDescription = if (hasNote) "备注，已填写" else "备注" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(19.dp)) { drawPencil(tint) }
+    }
+}
+
+/**
+ * 卡片左侧那条竖直色标（轻简）。
+ *
+ * 没涂色时是**描边空条**，不是一条浅灰实心 —— 跟"空白色块一律描边"是同一条规矩：
+ * 用户得一眼分清"这天什么都没涂"和"这天涂了云灰"。
+ */
+@Composable
+private fun DayColorMarker(
+    colors: List<Color>,
+    height: Dp = 42.dp,
+) {
+    val shape = RoundedCornerShape(3.dp)
+    val modifier = Modifier
+        .width(5.dp)
+        .height(height)
+        .clip(shape)
+
+    if (colors.isEmpty()) {
+        Box(
+            modifier = modifier.border(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = shape,
+            ),
+        )
+        return
+    }
+
+    Column(modifier = modifier) {
+        colors.forEach { color ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(color),
+            )
+        }
+    }
+}
+
+/** 一天涂了 4 种以上时只列前三种，剩下的用"等 N 种"收尾，免得卡片被撑成两行。 */
+private const val MAX_NAMES_IN_CARD = 3
+
+/** 旧版日面板头的"涂了什么"：颜色名，最多三档。 */
+@Composable
+private fun describeColors(colors: List<PaletteColor>): String {
+    if (colors.isEmpty()) return "还没涂色"
+    // 名字可能是用户起的、也可能因为改过色而显示「自定义」—— 统一走 displayName。
+    // 先在组合上下文里把名字解出来，再交给普通字符串函数（joinToString 的 lambda 不是 @Composable）。
+    val names = colors.map { it.displayName() }
+    if (names.size <= MAX_NAMES_IN_CARD) return names.joinToString(" · ")
+    val head = names.take(MAX_NAMES_IN_CARD).joinToString(" · ")
+    return "$head 等 ${names.size} 种"
 }
 
 /**
@@ -2347,7 +2794,8 @@ private fun NoteSlot(
  */
 @Composable
 private fun NoteTagList(
-    entry: DayEntry?,
+    date: LocalDate,
+    entryOf: (LocalDate) -> DayEntry?,
     expanded: Boolean,
     onRequestExpand: () -> Unit,
     onRequestCollapse: () -> Unit,
@@ -2356,17 +2804,17 @@ private fun NoteTagList(
     onExpandNote: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorIds = entry?.colorIds.orEmpty()
-    val notes = entry?.notes.orEmpty()
-
-    // 有字才摆出来。谁先谁后由 `noteSlots` 定：当天涂的色在前，然后是"颜色已取消、
-    // 备注还挂着"的旧槽，最后是无归属槽 —— 漏掉中间那类，字就在界面上凭空消失。
-    val ordered = noteSlots(colorIds, notes).map { it to notes.getValue(it) }
+    val currentEntry = entryOf(date)
+    val currentNotes = currentEntry?.notes.orEmpty()
+    val currentHasNotes = noteSlots(currentEntry?.colorIds.orEmpty(), currentNotes).isNotEmpty()
 
     // 整块自己滚。调用方给的是 `weight(1f)` —— 它**总是**占满网格与面板之间的剩余空间，
-    // 所以 `ordered` 为空时这层 Column 依然要在（只是里面没东西）：面板因此被顶到屏幕底部，
+    // 所以内容为空时这层 Column 依然要在：面板因此被顶到屏幕底部，
     // 不会因为"这天没写字"就往上跑。**这也是这里不能提前 return 的原因。**
     val scroll = rememberScrollState()
+    LaunchedEffect(date, expanded) {
+        if (!expanded || scroll.value > 0) scroll.scrollTo(0)
+    }
 
     // 「滚到底再继续滑」才切换备注区形态。用 nestedScroll 的 postScroll 而不是自己拦手势：
     // 拦了就没法滚长备注了。available 里是**没被滚动容器消费掉**的那部分距离，
@@ -2375,7 +2823,7 @@ private fun NoteTagList(
     val expandedState = rememberUpdatedState(expanded)
     val requestExpand = rememberUpdatedState(onRequestExpand)
     val requestCollapse = rememberUpdatedState(onRequestCollapse)
-    val hasNotes = rememberUpdatedState(ordered.isNotEmpty())
+    val hasNotes = rememberUpdatedState(currentHasNotes)
 
     val connection = remember {
         object : NestedScrollConnection {
@@ -2411,7 +2859,9 @@ private fun NoteTagList(
 
     // 2026-11-26 按 HTML 预览改成**横向 chips**（原来是纵向一条条卡片）。
     //
-    // 折叠态最多两行、超出裁掉（HTML .notes 的 max-height 70px），右端一颗「展开」；
+    // 折叠态最多两行、超出裁掉（HTML .notes 的 max-height 70px）。**没有「展开」按钮**
+    //（2026-12-01 删掉）：在网格或备注区往上滑就是展开，手势比一颗小字按钮更好发现，
+    // 也少占一颗 chip 的位置 —— 两行排满时那颗按钮本来就会被裁掉。
     // 展开态（周视图）放开高度、由整个容器滚。长按仍是「改这一句」，单击仍是
     // 「把整块备注推上去、日历收成一周」—— 手感保留，只是排布换了个方向。
     Column(
@@ -2419,65 +2869,89 @@ private fun NoteTagList(
             .fillMaxWidth()
             .nestedScroll(connection)
             .verticalScroll(scroll)
-            .padding(start = 20.dp, end = 20.dp, top = 2.dp),
+            .padding(start = 20.dp, end = 20.dp, top = if (expanded) 4.dp else 0.dp),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            // 折叠态最多两行（HTML .notes 的 max-height），超出的直接不排 ——
-            // 不是靠外层限高裁剪：那个 Column 吃的是 `weight(1f)`（高度已被定死），
-            // 在里面再 `heightIn(max)` 是不生效的。
-            maxLines = if (expanded) Int.MAX_VALUE else 2,
-        ) {
-            ordered.forEach { (colorId, text) ->
-                key(colorId) {
-                    NoteChip(
-                        text = text,
-                        dotColor = recordColor(entry, colorId),
-                        expanded = expanded,
-                        // 单击 = 把备注区整体展开成周视图（不是单条折叠）。
-                        // 已经展开时点击不做事 —— 收起是"往下滑"这个反向手势。
-                        onClick = { if (!expanded) onRequestExpand() },
-                        onEdit = { onEditNote(colorId) },
-                    )
+        // 换天（点日历或左右翻月）走纯淡入淡出，禁用 AnimatedContent 自带的尺寸弹簧：
+        // 1) 不同日期的同色槽不再复用同一个 NoteChip，彻底避免跨日期触发 animateContentSize 乱弹；
+        // 2) 外层日历翻月时已在做 5/6 行高度过渡，这里不做尺寸弹簧就不会和日历高度抢布局。
+        // 同一天内的 折叠 ↔ 展开 仍留在同一个 date 分支里，保持顺滑的尺寸展开过渡。
+        AnimatedContent(
+            targetState = date,
+            transitionSpec = {
+                (fadeIn(tween(150)) togetherWith fadeOut(tween(110)))
+                    .using(SizeTransform(clip = false) { _, _ -> snap() })
+            },
+            contentAlignment = Alignment.TopStart,
+            label = "noteTagListDate",
+        ) { shownDate ->
+            val shownEntry = entryOf(shownDate)
+            val colorIds = shownEntry?.colorIds.orEmpty()
+            val notes = shownEntry?.notes.orEmpty()
+            val ordered = noteSlots(colorIds, notes).map { it to notes.getValue(it) }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 折叠态每颗 chip 最多占「两框并排」的那一档宽度 —— 先量这一行的可用宽度，再对半分。
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val chipMaxWidth = (maxWidth - 6.dp) / 2
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (expanded) 6.dp else 5.dp),
+                        // 折叠态最多两行（HTML .notes 的 max-height），超出的直接不排 ——
+                        // 不是靠外层限高裁剪：那个 Column 吃的是 `weight(1f)`（高度已被定死），
+                        // 在里面再 `heightIn(max)` 是不生效的。
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    ) {
+                        ordered.forEach { (colorId, text) ->
+                            key(shownDate, colorId) {
+                                NoteChip(
+                                    text = text,
+                                    dotColor = recordColor(shownEntry, colorId),
+                                    expanded = expanded,
+                                    // 折叠态限到「半行宽」；展开态放开（全文、自然宽度）。
+                                    maxWidth = if (expanded) null else chipMaxWidth,
+                                    // 单击 = 把备注区整体展开成周视图（不是单条折叠）。
+                                    // 已经展开时点击不做事 —— 收起是"往下滑"这个反向手势。
+                                    onClick = { if (!expanded) onRequestExpand() },
+                                    onEdit = { onEditNote(colorId) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 展开态下**当天没有备注**时，给一个空输入框（用户 2026-10-30 的图一）：
+                // 这样"换到没备注的日子"不会突然退回月视图，而是原地变成"可以直接写"的样子。
+                // 写完第一条，输入框让位给标签 —— 那一下本身就是"提交"的反馈。
+                //
+                // 绑的是"下一个空的无归属槽"，跟编辑态 NoteEditor 末尾那一行是同一个规则
+                //（无归属槽不唯一，见 DayEntry.kt）。
+                if (expanded && ordered.isEmpty()) {
+                    val freeSlot = nextFreeColorlessSlot(notes)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            // 备注区底色是页面背景，白输入框直接放上去会看不见 —— 垫一层面板色。
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(10.dp),
+                    ) {
+                        NoteSlot(
+                            value = "",
+                            dotColor = null,
+                            autoFocus = false,
+                            onValueChange = { onNoteChange(freeSlot, it) },
+                            onExpand = { onExpandNote(freeSlot) },
+                            onFocusChanged = {},
+                        )
+                    }
+                }
+
+                // 标签把这块占满时，最后一条会和面板贴在一起 —— 留一口气。
+                if (ordered.isNotEmpty()) {
+                    Spacer(Modifier.height(if (expanded) 10.dp else 4.dp))
                 }
             }
-            if (!expanded && ordered.size > 2) {
-                ExpandChip(onClick = onRequestExpand)
-            }
-        }
-
-        // 展开态下**当天没有备注**时，给一个空输入框（用户 2026-10-30 的图一）：
-        // 这样"换到没备注的日子"不会突然退回月视图，而是原地变成"可以直接写"的样子。
-        // 写完第一条，输入框让位给标签 —— 那一下本身就是"提交"的反馈。
-        //
-        // 绑的是"下一个空的无归属槽"，跟编辑态 NoteEditor 末尾那一行是同一个规则
-        //（无归属槽不唯一，见 DayEntry.kt）。
-        if (expanded && ordered.isEmpty()) {
-            val freeSlot = nextFreeColorlessSlot(notes)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    // 备注区底色是页面背景，白输入框直接放上去会看不见 —— 垫一层面板色。
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(10.dp),
-            ) {
-                NoteSlot(
-                    value = "",
-                    dotColor = null,
-                    autoFocus = false,
-                    onValueChange = { onNoteChange(freeSlot, it) },
-                    onExpand = { onExpandNote(freeSlot) },
-                    onFocusChanged = {},
-                )
-            }
-        }
-
-        // 标签把这块占满时，最后一条会和面板贴在一起 —— 留一口气。
-        if (ordered.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
         }
     }
 }
@@ -2518,21 +2992,25 @@ private fun NoteChip(
     text: String,
     dotColor: Color?,
     expanded: Boolean,
+    /** 折叠态单颗 chip 的最大宽度（「两框并排」那一档）；展开态传 null 表示不限。 */
+    maxWidth: Dp?,
     onClick: () -> Unit,
     onEdit: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // 展开态不再随按压缩放（此时点击不触发动作，避免与长按编辑/滚动竞争）；
+    // 折叠态用高阻尼轻缩，避免点击触发整框展开时发生回弹抖动。
     val s by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = XinxuMotion.spatial(),
+        targetValue = if (pressed && !expanded) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
         label = "noteChipPress",
     )
 
-    // 实际排了几行。换文字时重置，免得沿用上一条的行数把形状带歪。
-    var lines by remember(text) { mutableStateOf(1) }
-    val multiLine = lines > 1
+    // 实际排了几行。折叠态固定单行；切换文本或收起时重置，避免收起首帧残留多行高竖条。
+    var lines by remember(text, expanded) { mutableStateOf(1) }
+    val multiLine = expanded && lines > 1
     val shape = if (multiLine) RoundedCornerShape(16.dp) else RoundedCornerShape(50)
     val markShape = RoundedCornerShape(NOTE_MARK_WIDTH / 2)
 
@@ -2542,6 +3020,17 @@ private fun NoteChip(
                 scaleX = s
                 scaleY = s
             }
+            // 折叠态限宽放在 animateContentSize 之前：收起首帧立刻把单颗宽度约束在半行以内，
+            // 防止动画中途旧宽度把 FlowRow(maxLines = 2) 撑超，导致第 3、4 颗备注短暂消失再闪回。
+            .then(
+                if (expanded || maxWidth == null) Modifier else Modifier.widthIn(max = maxWidth),
+            )
+            // 缩略 ↔ 展开时宽高连续过渡：采用临界阻尼弹簧（无过冲，刚度与日历对齐），
+            // 避免欠阻尼回弹时把 FlowRow 里的多颗 chip 反复挤换行或让正文二次折行。
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 1f, stiffness = 1400f),
+                alignment = Alignment.TopStart,
+            )
             .clip(shape)
             .background(scheme.surfaceVariant)
             .combinedClickable(
@@ -2550,12 +3039,16 @@ private fun NoteChip(
                 onClick = onClick,
                 onLongClick = onEdit,
             )
-            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            .padding(
+                start = 10.dp,
+                end = 12.dp,
+                top = if (expanded) 6.dp else 5.dp,
+                bottom = if (expanded) 6.dp else 5.dp,
+            ),
         // 多行时色标贴着第一行（距框顶固定），单行时居中 —— 两种情况下它都不变大、不跑位。
         verticalAlignment = if (multiLine) Alignment.Top else Alignment.CenterVertically,
     ) {
-        // 色标：单行仍是圆点（胶囊本来就矮，塞一条 24dp 的竖条进去会把框顶高、里面只剩空白）；
-        // 多行换成和日期底下小横条同款的竖条。无归属颜色的槽都画成空心。
+        // 色标：单行仍是圆点，多行换成竖条；两种状态占宽严格一致（15dp），切换形状时不改变文字可用宽度。
         if (multiLine) {
             Box(
                 modifier = Modifier
@@ -2568,7 +3061,7 @@ private fun NoteChip(
                         },
                     ),
             )
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(11.dp))
         } else {
             Box(
                 modifier = Modifier
@@ -2592,26 +3085,8 @@ private fun NoteChip(
             maxLines = if (expanded) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { lines = it.lineCount },
-            // 折叠态限宽（免得一句话把整行吃光）；展开态**不给宽度约束**：
-            // 短句保持自己的长度，长句自然折到可用宽度。
-            modifier = if (expanded) Modifier else Modifier.widthIn(max = 240.dp),
-        )
-    }
-}
-
-/** 折叠态那颗「展开」。点了把整块备注区推上去（周视图），和其它入口是同一个动作。 */
-@Composable
-private fun ExpandChip(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-    ) {
-        Text(
-            text = "展开",
-            fontSize = 11.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // 折叠态的宽度由外层 Row 的 widthIn 卡住（半行宽），这里不再另设上限；
+            // 展开态由外层放开，长句自然折到可用宽度。
         )
     }
 }

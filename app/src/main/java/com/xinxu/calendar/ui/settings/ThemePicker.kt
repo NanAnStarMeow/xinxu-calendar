@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.xinxu.calendar.ui.stats.ChevronBack
@@ -42,8 +43,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,14 +64,27 @@ import com.xinxu.calendar.ui.motion.XinxuMotion
 import com.xinxu.calendar.ui.theme.AccentStore
 import com.xinxu.calendar.ui.theme.Accents
 import com.xinxu.calendar.data.Oklch
+import com.xinxu.calendar.ui.theme.HomeLayout
+import com.xinxu.calendar.ui.theme.LayoutStore
 import com.xinxu.calendar.ui.theme.ThemeEngine
 
 /**
- * 主题色选择器（2026-11-28 按 dsh-Go 的外观页重做）。
+ * 主题选择器（2026-11-28 按 dsh-Go 的外观页重做；2026-11-30 扩成「主题」）。
  *
  * 三颗预设色点（紫 / 靛 / 陶）+ 一颗**色轮**。点色轮切到自定义，下面展开
  * 一条色相条和六颗推荐色；拖色相或点推荐色的那一刻，整个界面就跟着变 ——
  * 设置页自己就是预览。
+ *
+ * ## 2026-11-30：「主题色」→「主题」，下面多一块「首页布局」
+ *
+ * 用户要求把设置里的「主题色」改叫「主题」，并把**现在的首页布局**作为一个主题
+ * 加进来。所以这一页现在分两块：
+ *
+ * - **配色**：下面这套 [AccentPicker]，一个种子染整个软件；
+ * - **首页布局**：[HomeLayoutPicker]，两套：「时尚」（更多 Material 3 expressive）
+ *   和「轻简」（最初的一代设计，更简约）。选中即换摆法。
+ *
+ * 两块共用同一个"选中即生效"的语言：配色点下去整屏变色，布局点下去首页换摆法。
  *
  * ## 为什么不只是"换主色"
  *
@@ -96,7 +114,7 @@ fun AccentPicker(modifier: Modifier = Modifier) {
                     label = preset.name,
                     fill = preset.light.primary,
                     selected = !AccentStore.isCustom && AccentStore.presetId == preset.id,
-                    description = "主题色 ${preset.name}",
+                    description = "配色 ${preset.name}",
                     onClick = { AccentStore.setPreset(context, preset.id) },
                 )
             }
@@ -195,7 +213,7 @@ private fun CustomThemeDot(selected: Boolean, onClick: () -> Unit) {
                 }
                 .clip(CircleShape)
                 .clickable(onClick = onClick)
-                .semantics { contentDescription = "自定义主题色" },
+                .semantics { contentDescription = "自定义配色" },
         ) {
             Canvas(Modifier.size(34.dp)) {
                 val radius = size.minDimension / 2f
@@ -378,10 +396,15 @@ private fun SuggestionDot(
 }
 
 /**
- * 主题色选择 Dialog（2026-11-29 从设置页内嵌改成入口弹窗）。
+ * 主题页（2026-11-29 从设置页内嵌改成入口全屏页；2026-11-30 扩成「主题」）。
  *
- * 设置页现在只有一行「主题色」，点它才打开这一层。里面还是同一套
- * [AccentPicker]：预设三颗 + 自定义色轮，选了立刻整屏生效。
+ * 设置页只有一行「主题」，点它才打开这一层。里面分两块：
+ *
+ * - **配色**：[AccentPicker]，预设三颗 + 自定义色轮，选了立刻整屏生效；
+ * - **首页布局**：[HomeLayoutPicker]：「时尚」/「轻简」两套，选中即换摆法。
+ *
+ * 两块共用「选中即生效」的语言，也都直接长在预览里：整页底色就是 `background`，
+ * 拖动色相条、点任意一颗色点，这一页自己先变。
  */
 @Composable
 fun ThemePickerScreen(onDismiss: () -> Unit) {
@@ -418,14 +441,14 @@ fun ThemePickerScreen(onDismiss: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "主题色",
+                        text = "主题",
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "整个界面跟着它走；十二色不动",
+                        text = "配色与首页布局分开换；十二色不动",
                         fontSize = 11.5.sp,
                         color = scheme.onSurfaceVariant,
                     )
@@ -434,14 +457,336 @@ fun ThemePickerScreen(onDismiss: () -> Unit) {
 
             Spacer(Modifier.height(20.dp))
 
-            // 自定义面板展开时页面变长，交给它自己滚；色相条仍然一按到底。
+            // 两块内容加起来会超过一屏（自定义面板展开时更明显），交给这一列滚。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                SectionLabel("配色")
                 AccentPicker()
+
+                Spacer(Modifier.height(26.dp))
+
+                SectionLabel("首页布局")
+                HomeLayoutPicker()
+
+                Spacer(Modifier.height(16.dp))
             }
         }
+    }
+}
+
+/** 主题页里的小节标题，和设置页的分组标题同一档字号与颜色。 */
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
+    )
+}
+
+/**
+ * 首页布局主题列表：时尚 / 轻简，一张卡一套。
+ *
+ * 每张卡左边是这套布局的缩略图，右边是名字和一句介绍，选中即有描边和勾。
+ */
+@Composable
+private fun HomeLayoutPicker(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val current = LayoutStore.layout
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HomeLayout.entries.forEach { layout ->
+            HomeLayoutCard(
+                layout = layout,
+                selected = layout.id == current.id,
+                onClick = { LayoutStore.select(context, layout.id) },
+            )
+        }
+    }
+}
+
+/** 一张布局主题卡：左边一张缩略图（现在的月视图长什么样），右边名字 + 一句描述。 */
+@Composable
+private fun HomeLayoutCard(
+    layout: HomeLayout,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = scheme.surfaceContainerLowest,
+        border = if (selected) BorderStroke(1.5.dp, scheme.primary) else null,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = "首页布局 ${layout.label}" }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LayoutThumb(layout = layout, selected = selected)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = layout.label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = layout.summary,
+                    fontSize = 11.5.sp,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            SelectedMark(selected = selected)
+        }
+    }
+}
+
+/**
+ * 布局缩略图（2026-12-01 按两套布局重绘）。
+ *
+ * 之前两张卡共用同一个"月历"缩略图，换布局时看不出差别。现在只画**两套布局真正
+ * 不一样的三块**：
+ *
+ * - **页头**：时尚是「大号月份数字 + 今 / 统计 / 齿轮三颗圆钮」；轻简是
+ *   「一行小标题 + ▾ + 彩色方块统计 + 齿轮 + 今天」；
+ * - **中间月网格**两套一样，画 7×3 格，其中几格涂色；
+ * - **底部日面板**：时尚是「大号日期数字 + 两行日期信息 + 写备注胶囊」；
+ *   轻简是「竖色标 + 两行字 + 铅笔」。
+ *
+ * 缩略图里的强调色都取当前主题色（`primary`），不引用十二色 —— 它表达的是**布局**，
+ * 不该暗示这个布局和某几种颜色绑在一起。
+ */
+@Composable
+private fun LayoutThumb(layout: HomeLayout, selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    // 固定几格当作"这个月涂过色"，只读，不需要每帧重建。
+    val painted = remember { setOf(0 to 2, 1 to 4, 2 to 0, 2 to 5) }
+    val strong = if (selected) 0.9f else 0.72f
+
+    Canvas(Modifier.size(width = 54.dp, height = 60.dp)) {
+        val w = size.width
+        val h = size.height
+
+        drawRoundRect(
+            color = scheme.surfaceVariant,
+            cornerRadius = CornerRadius(10.dp.toPx()),
+        )
+
+        // ---- 页头：两套布局区别最大的地方 ----
+        val headerY = h * 0.10f
+        when (layout) {
+            HomeLayout.Classic -> {
+                // 大号月份数字：一块厚实的字身
+                drawRoundRect(
+                    color = scheme.onSurface.copy(alpha = strong),
+                    topLeft = Offset(w * 0.12f, headerY - 2.2.dp.toPx()),
+                    size = Size(3.6.dp.toPx(), 4.6.dp.toPx()),
+                    cornerRadius = CornerRadius(0.8.dp.toPx()),
+                )
+                // 「2026 · 丙午马年」副行
+                drawRoundRect(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.12f, headerY + 3.2.dp.toPx()),
+                    size = Size(w * 0.24f, 1.1.dp.toPx()),
+                    cornerRadius = CornerRadius(0.55.dp.toPx()),
+                )
+                // 今 / 统计 / 齿轮
+                val cy = headerY
+                drawCircle(
+                    scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    1.7.dp.toPx(),
+                    Offset(w * 0.64f, cy),
+                )
+                drawCircle(
+                    scheme.primary.copy(alpha = strong),
+                    2.0.dp.toPx(),
+                    Offset(w * 0.77f, cy),
+                )
+                drawCircle(
+                    scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    1.7.dp.toPx(),
+                    Offset(w * 0.90f, cy),
+                )
+            }
+
+            HomeLayout.Legacy -> {
+                // 一行小标题 + ▾
+                drawRoundRect(
+                    color = scheme.onSurface.copy(alpha = strong),
+                    topLeft = Offset(w * 0.10f, headerY - 1.dp.toPx()),
+                    size = Size(w * 0.30f, 1.9.dp.toPx()),
+                    cornerRadius = CornerRadius(0.9.dp.toPx()),
+                )
+                drawPath(
+                    path = Path().apply {
+                        moveTo(w * 0.44f, headerY - 1.dp.toPx())
+                        lineTo(w * 0.50f, headerY - 1.dp.toPx())
+                        lineTo(w * 0.47f, headerY + 2.4.dp.toPx())
+                        close()
+                    },
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+                // 彩色方块统计 + 齿轮 + 今天
+                val cy = headerY
+                drawRoundRect(
+                    color = scheme.primary.copy(alpha = strong),
+                    topLeft = Offset(w * 0.64f - 1.6.dp.toPx(), cy - 1.6.dp.toPx()),
+                    size = Size(3.2.dp.toPx(), 3.2.dp.toPx()),
+                    cornerRadius = CornerRadius(0.9.dp.toPx()),
+                )
+                drawCircle(
+                    scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    1.7.dp.toPx(),
+                    Offset(w * 0.76f, cy),
+                )
+                drawRoundRect(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.86f, cy - 0.7.dp.toPx()),
+                    size = Size(w * 0.10f, 1.4.dp.toPx()),
+                    cornerRadius = CornerRadius(0.7.dp.toPx()),
+                )
+            }
+        }
+
+        // ---- 月网格（两套一样）----
+        val cols = 7
+        val rows = 3
+        val left = w * 0.12f
+        val right = w * 0.88f
+        val top = h * 0.30f
+        val bottom = h * 0.64f
+        val gap = 1.0.dp.toPx()
+        val cell = (right - left) / cols - gap
+        val rowStep = (bottom - top) / (rows - 1)
+        for (row in 0 until rows) {
+            for (col in 0 until cols) {
+                drawRoundRect(
+                    color = if ((row to col) in painted) {
+                        scheme.primary.copy(alpha = if (selected) 0.8f else 0.5f)
+                    } else {
+                        scheme.onSurfaceVariant.copy(alpha = 0.18f)
+                    },
+                    topLeft = Offset(left + col * (cell + gap), top + row * rowStep - cell / 2f),
+                    size = Size(cell, cell),
+                    cornerRadius = CornerRadius(0.7.dp.toPx()),
+                )
+            }
+        }
+
+        // ---- 底部日面板：两套布局的第二个差别 ----
+        val panelTop = h * 0.72f
+        val panelHeight = h * 0.22f
+        drawRoundRect(
+            color = scheme.surfaceContainerLowest,
+            topLeft = Offset(w * 0.07f, panelTop),
+            size = Size(w * 0.86f, panelHeight),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+        )
+        when (layout) {
+            HomeLayout.Classic -> {
+                // 大号日期数字
+                drawRoundRect(
+                    color = scheme.onSurface.copy(alpha = strong),
+                    topLeft = Offset(w * 0.14f, panelTop + panelHeight * 0.22f),
+                    size = Size(4.2.dp.toPx(), 6.2.dp.toPx()),
+                    cornerRadius = CornerRadius(0.8.dp.toPx()),
+                )
+                // 星期 / 农历两行
+                drawRoundRect(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    topLeft = Offset(w * 0.33f, panelTop + panelHeight * 0.26f),
+                    size = Size(w * 0.28f, 1.0.dp.toPx()),
+                    cornerRadius = CornerRadius(0.5.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    topLeft = Offset(w * 0.33f, panelTop + panelHeight * 0.50f),
+                    size = Size(w * 0.22f, 1.0.dp.toPx()),
+                    cornerRadius = CornerRadius(0.5.dp.toPx()),
+                )
+                // 写备注胶囊
+                drawRoundRect(
+                    color = scheme.primary.copy(alpha = 0.22f),
+                    topLeft = Offset(w * 0.66f, panelTop + panelHeight * 0.22f),
+                    size = Size(w * 0.18f, panelHeight * 0.34f),
+                    cornerRadius = CornerRadius(panelHeight * 0.17f),
+                )
+            }
+
+            HomeLayout.Legacy -> {
+                // 竖色标
+                drawRoundRect(
+                    color = scheme.primary.copy(alpha = strong),
+                    topLeft = Offset(w * 0.13f, panelTop + panelHeight * 0.20f),
+                    size = Size(2.2.dp.toPx(), panelHeight * 0.58f),
+                    cornerRadius = CornerRadius(1.1.dp.toPx()),
+                )
+                // 日期行 / 色名·农历行
+                drawRoundRect(
+                    color = scheme.onSurface.copy(alpha = 0.5f),
+                    topLeft = Offset(w * 0.23f, panelTop + panelHeight * 0.26f),
+                    size = Size(w * 0.30f, 1.1.dp.toPx()),
+                    cornerRadius = CornerRadius(0.55.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    topLeft = Offset(w * 0.23f, panelTop + panelHeight * 0.52f),
+                    size = Size(w * 0.24f, 1.0.dp.toPx()),
+                    cornerRadius = CornerRadius(0.5.dp.toPx()),
+                )
+                // 铅笔
+                drawCircle(
+                    scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    1.6.dp.toPx(),
+                    Offset(w * 0.85f, panelTop + panelHeight * 0.35f),
+                )
+            }
+        }
+    }
+}
+
+/** 卡片右端的选择标记：选中 = 主题色实心圆 + 白勾，未选中 = 一圈淡描边。 */
+@Composable
+private fun SelectedMark(selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    Canvas(Modifier.size(20.dp)) {
+        val radius = size.minDimension / 2f
+        if (!selected) {
+            drawCircle(
+                color = scheme.onSurfaceVariant.copy(alpha = 0.3f),
+                radius = radius - 0.75.dp.toPx(),
+                style = Stroke(1.5.dp.toPx()),
+            )
+            return@Canvas
+        }
+        drawCircle(color = scheme.primary, radius = radius)
+        val side = size.minDimension
+        drawPath(
+            path = Path().apply {
+                moveTo(side * 0.28f, side * 0.52f)
+                lineTo(side * 0.45f, side * 0.69f)
+                lineTo(side * 0.73f, side * 0.34f)
+            },
+            color = scheme.onPrimary,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }

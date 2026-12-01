@@ -8,9 +8,9 @@ plugins {
 }
 
 // 正式签名的口令放在 keystore.properties（已被 .gitignore 排除，**不要提交**）。
-// 注意：真机上的 app 是用这个签名装上去的，以后所有升级包都必须用同一个密钥签，
-// 否则 Android 会拒绝覆盖安装、只能先卸载 —— 那会把记录一起删掉。
-// 所以 keystore/ 目录和 keystore.properties 要单独备份一份。
+// 注意：实机上的 app 从 2026-10-19 起装的就是用这把密钥签的 **release 包**（见决策 76），
+// 以后所有升级包都必须用同一个密钥签，否则 Android 会拒绝覆盖安装、只能先卸载 ——
+// 那会把记录一起删掉。所以 keystore/ 目录和 keystore.properties 要单独备份一份。
 val keystoreProps = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -32,8 +32,8 @@ android {
         applicationId = "com.xinxu.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "0.6"
+        versionCode = 17
+        versionName = "0.62"
     }
 
     signingConfigs {
@@ -51,13 +51,13 @@ android {
 
     buildTypes {
         release {
-            // 正式发布版：R8 混淆 + 资源压缩，APK 9.3MB → 1.3MB。
+            // 正式发布版：R8 混淆 + 资源压缩，APK 9.3MB → 约 1.5MB。
             // Room 和 Compose 都自带 consumer rules，不需要手写 keep。
             //
-            // ⚠️ 它用 keystore.properties 里的**正式签名**，而手机上从 2026-10-04 起装的一直是
-            // debug 签名的包，两把密钥对不上 —— 所以这个变体**至今没有覆盖安装过**。
-            // 要装它必须先卸载（记录会丢，得先导出一份再导入）。
-            // 日常自用装的是下面的 `daily`；这个变体留给将来真正发版。
+            // **实机日常自用的就是这个变体**（2026-10-19 起，决策 76）：核心破解让换签名的
+            // 覆盖安装也能成功，实测 firstInstallTime 和全部记录都没变，`daily` 用来避开
+            // 卸载的理由就消失了；而 release 还多一道 R8，包体小 6 倍。
+            // 往后升级必须继续用同一个 keystore 签，否则 Android 会拒绝覆盖安装。
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
@@ -67,15 +67,14 @@ android {
             )
         }
 
-        // **装到手机上日常自用的版本（2026-10-19 起）。**
+        // **不混淆的备用包（2026-10-19 起不再是实机日常自用的那个）。**
         //
         // 它和 debug 几乎完全一样：用同一把 debug 签名、不混淆、不压缩资源，
-        // 所以能直接覆盖安装到已经装了 debug 包的手机上，**记录一条都不会丢**。
-        // 唯一的差别是 `isDebuggable = false`。
+        // 所以能直接覆盖安装到已经装了 debug 包的设备上，**记录一条都不会丢**。
+        // 日常自用已改成上面的 `release`（决策 76）；这个变体留着当"release 出问题时的
+        // 不混淆破案包"—— 装它之前得先卸载，因为签名和 release 对不上。
         //
-        // 它**不是** release 包：签名是 debug key，没有 R8，9.3MB（release 1.3MB）。
-        // 选它不是为了省事，是因为换正式签名必须卸载重装 —— 手机上有 10-04 以来的真实记录，
-        // 不值得为 8MB 和一点启动时间冒这个险。要发版时才走 release。
+        // 它**不是** release 包：签名是 debug key，没有 R8，9.3MB（release 约 1.5MB）。
         //
         // 这一条差别的分量比看起来大得多：android:debuggable=true 会让 ART 只做 verify、
         // 禁止 AOT 编译，并且为了避免破坏可调试性而关掉一批 JIT 优化。实测（MEIZU 21 Pro）：
