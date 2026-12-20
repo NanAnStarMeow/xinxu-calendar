@@ -112,9 +112,9 @@ private const val STATS_EXIT_SETTLE_MS = 200L
  * 月历、日帖头、备注统一在一张纸卡里；色盘搬到纸外的独立托盘。页面状态都在这里，
  * 画法在 [MonthSheetHome]：这样翻月、今天、跳月、统计、设置这些入口还走同一份数据与导航。
  *
- * 旧的「备注索引 / 周视图展开 / 按颜色分框的编辑态 / 底部让位」整套状态已经删掉 ——
- * 备注现在只有一处：纸内、日帖头下方。折叠态按屏幕高度展示能完整放下的备注，
- * 再往下渐隐一条提示；上滑后月历收成一周，下面摊开全部备注的完整内容。
+ * 备注只有一处内容源：纸内、日帖头下方。折叠态按屏幕高度展示能完整放下的备注，
+ * 再往下渐隐一条提示；上滑后月历收成一周，下面摊开全部备注的完整内容；下滑则把
+ * 整月格子拉高，摊开每一格的备注索引（纵览页），点某天回来读全文。
  * 点「写备注」后，输入框上方是一排色签：当天涂过的颜色 + 留白，默认落在第一个还没写字的
  * 颜色上；点色签只换归属，不抢输入框的焦点、不重新唤起输入法。挂色备注列不列出来只看
  * 那个槽里有没有字，颜色有没有涂在这天是另一回事。
@@ -147,6 +147,9 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
     // 上滑后的完整备注页：月历只留选中那一周，色盘让位给全部备注。换天保持展开，
     // 方便在同一周里读其它日子的字；点今天 / 按返回 / 在备注列表顶继续下滑会收回。
     var notesExpanded by remember { mutableStateOf(false) }
+    // 下滑后的整月纵览：整月格子拉高、色盘和日帖区让位，每格列最多三条备注开头。
+    // 与上滑备注页互斥；点日期、上滑、返回或回到今天都会收回。
+    var overviewOpen by remember { mutableStateOf(false) }
 
     // 长按备注的改字 / 改归属弹窗，和从弹窗进入的全屏编辑。
     var editingNoteId by remember { mutableStateOf<String?>(null) }
@@ -248,6 +251,7 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
         if (noteEditing) {
             finishEditing()
         }
+        overviewOpen = false
         if (visibleMonth != YearMonth.from(selectedDate)) {
             selectedDate = visibleMonth.atDay(anchorDay.coerceAtMost(visibleMonth.lengthOfMonth()))
         }
@@ -255,6 +259,8 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
 
     // 同月换天：先把这一句存回原来的日期，再合上编辑区走过去。
     val selectDate: (LocalDate) -> Unit = { target ->
+        // 从纵览里点日期，先合上纵览；用户要的是那一天在月帖里的完整备注。
+        overviewOpen = false
         if (target != selectedDate) {
             if (noteEditing) {
                 finishEditing()
@@ -267,12 +273,14 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
         finishEditing()
         editingNoteId = null
         notesExpanded = false
+        overviewOpen = false
         selectedDate = today
         anchorDay = today.dayOfMonth
         scope.launch { pagerState.animateScrollToPage(INITIAL_PAGE) }
     }
 
     BackHandler(enabled = notesExpanded && !noteEditing) { notesExpanded = false }
+    BackHandler(enabled = overviewOpen && !noteEditing) { overviewOpen = false }
     BackHandler(enabled = noteEditing) { finishEditing() }
 
     LaunchedEffect(statsMonth) {
@@ -304,6 +312,7 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
             selectedDate = selectedDate,
             noteEditing = noteEditing,
             notesExpanded = notesExpanded,
+            overviewOpen = overviewOpen,
             noteTargetSlot = noteTargetSlot,
             noteDraft = noteDraft,
             onDraftChange = { noteDraft = it },
@@ -325,25 +334,41 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
             onJumpToToday = jumpToToday,
             onOpenStats = {
                 finishEditing()
+                overviewOpen = false
                 statsMonth = visibleMonth
             },
             onOpenColorLab = {
                 finishEditing()
+                overviewOpen = false
                 colorLabOpen = true
             },
             onOpenPicker = {
                 finishEditing()
+                overviewOpen = false
                 pickerOpen = true
             },
             onOpenSettings = {
                 finishEditing()
+                overviewOpen = false
                 settingsOpen = true
             },
             onToggleNoteEditing = {
-                if (noteEditing) finishEditing() else beginEditing()
+                if (noteEditing) {
+                    finishEditing()
+                } else {
+                    overviewOpen = false
+                    beginEditing()
+                }
             },
-            onExpandNotes = { notesExpanded = true },
+            onExpandNotes = {
+                overviewOpen = false
+                notesExpanded = true
+            },
             onCollapseNotes = { notesExpanded = false },
+            onOpenOverview = {
+                if (!notesExpanded && !noteEditing) overviewOpen = true
+            },
+            onCollapseOverview = { overviewOpen = false },
             onEditNote = { editingNoteId = it },
             modifier = Modifier.fillMaxSize(),
         )

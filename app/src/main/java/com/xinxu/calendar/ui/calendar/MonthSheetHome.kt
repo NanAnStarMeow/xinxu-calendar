@@ -3,6 +3,7 @@ package com.xinxu.calendar.ui.calendar
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,7 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,11 +59,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,12 +91,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -120,18 +128,23 @@ import com.xinxu.calendar.data.Palette
 import com.xinxu.calendar.data.almanac.Almanac
 import com.xinxu.calendar.data.isColorlessSlot
 import com.xinxu.calendar.ui.components.ColorPicker
+import com.xinxu.calendar.ui.components.COLOR_PICKER_COLUMN_SPACING
 import com.xinxu.calendar.ui.components.DayStrip
+import com.xinxu.calendar.ui.components.selectedSwatchLeftInset
 import com.xinxu.calendar.ui.theme.currentColor
 import com.xinxu.calendar.ui.theme.currentSnapshot
 import com.xinxu.calendar.ui.theme.displayName
 import com.xinxu.calendar.ui.theme.LocalDisplayFontFamily
 import com.xinxu.calendar.ui.theme.panelContainer
 import com.xinxu.calendar.ui.theme.recordColor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -150,12 +163,35 @@ private const val PULSE_HOLD_MS = 720L
 private val FLIGHT_DOT_SIZE = 12.dp
 private val FLIGHT_ARC_LIFT = 32.dp
 
+/** 手指走完整个展开 / 收起需要滑过的距离：进度跟着位移线性走，不再等过线才整页切换。 */
+private val OVERVIEW_DRAG_TRAVEL = 220.dp
+private val NOTES_DRAG_TRAVEL = 200.dp
+
+/** 松手时的吸附：速度按这段时间折算成一段“将要滑到”的进度，再决定展开还是收回。 */
+private const val RELEASE_FLING_SECONDS = 0.12f
+private const val SETTLE_MS = 240
+private val SHEET_EASE = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** 纵览格内：色条先退、备注索引后进，交接区间与 [OVERVIEW_LEAD_IN] 一致。 */
+private const val OVERVIEW_STRIP_FADE_END = 0.38f
+
+/** 备注页：月历其他行退净的过程中，折叠备注先淡出；过了 [NOTES_EXPANDED_AT] 再让全文淡入。 */
+private const val NOTES_EXPANDED_AT = 0.42f
+
+private enum class VerticalDragMode {
+    None,
+    OpenOverview,
+    CloseOverview,
+    OpenNotes,
+    CloseNotes,
+}
+
 /**
  * 「月帖」首页。
  *
  * 网页蓝本只有一张纸：星期、月历、虚线、日帖头和备注都装在同一个大圆角卡里；
- * 色盘离开纸面，独自住在下面的托盘里。这里照着这个层级落成 Compose，
- * 并把原来分居两处的备注索引 / 展开态 / 一排输入框整套收掉。
+ * 色盘离开纸面，独自住在下面的托盘里。上滑备注全文、下滑整月索引也不再换一套壳，
+ * 都由同一张纸的进度驱动：色盘、月历行高和日帖区一起跟着手指让出 / 接回高度。
  */
 @Immutable
 private data class MonthSheetColors(
@@ -231,6 +267,7 @@ internal fun MonthSheetHome(
     selectedDate: LocalDate,
     noteEditing: Boolean,
     notesExpanded: Boolean,
+    overviewOpen: Boolean,
     noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
@@ -244,6 +281,8 @@ internal fun MonthSheetHome(
     onToggleNoteEditing: () -> Unit,
     onExpandNotes: () -> Unit,
     onCollapseNotes: () -> Unit,
+    onOpenOverview: () -> Unit,
+    onCollapseOverview: () -> Unit,
     onEditNote: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -263,6 +302,194 @@ internal fun MonthSheetHome(
 
     val snapshots = buildMap { Palette.colors.forEach { put(it.id, it.currentSnapshot()) } }
     val paletteNow = Palette.colors.associate { it.id to it.currentColor() }
+    // 整月纵览是备注的索引；空月份没有可索引的东西，下滑不展开（旧版一直如此）。
+    // 直接读 entriesOf 的快照，本月刚写第一条备注后也能立即响应。
+    val hasNotesThisMonth = store.entriesOf(visibleMonth).any { entry ->
+        entry.notes.values.any { it.isNotBlank() }
+    }
+
+    // 0 = 月帖，1 = 展开态。上下滑时直接改这两个进度；松手或点按钮切换时再由
+    // settle 动画收尾。一个手势只归属于其中一个进度，滑到底也不会顺路切到另一页。
+    val motionScope = rememberCoroutineScope()
+    var overviewAmount by remember { mutableFloatStateOf(0f) }
+    var notesAmount by remember { mutableFloatStateOf(0f) }
+    var overviewJob by remember { mutableStateOf<Job?>(null) }
+    var notesJob by remember { mutableStateOf<Job?>(null) }
+    var notesListAtTop by remember { mutableStateOf(true) }
+    var paletteBlockHeightPx by remember { mutableIntStateOf(0) }
+    val paletteBlockHeight = with(density) { paletteBlockHeightPx.toDp() }
+    val overviewTravelPx = with(density) { OVERVIEW_DRAG_TRAVEL.toPx() }
+    val notesTravelPx = with(density) { NOTES_DRAG_TRAVEL.toPx() }
+
+    fun settleOverview(target: Float) {
+        overviewJob?.cancel()
+        overviewJob = motionScope.launch {
+            animate(
+                initialValue = overviewAmount,
+                targetValue = target,
+                animationSpec = tween(SETTLE_MS, easing = SHEET_EASE),
+            ) { value, _ ->
+                overviewAmount = value
+            }
+            overviewAmount = target
+        }
+    }
+
+    fun settleNotes(target: Float) {
+        notesJob?.cancel()
+        notesJob = motionScope.launch {
+            animate(
+                initialValue = notesAmount,
+                targetValue = target,
+                animationSpec = tween(SETTLE_MS, easing = SHEET_EASE),
+            ) { value, _ ->
+                notesAmount = value
+            }
+            notesAmount = target
+        }
+    }
+
+    LaunchedEffect(notesExpanded, overviewOpen) {
+        settleOverview(if (overviewOpen) 1f else 0f)
+        settleNotes(if (notesExpanded) 1f else 0f)
+    }
+
+    val overviewOpenNow = rememberUpdatedState(overviewOpen)
+    val notesExpandedNow = rememberUpdatedState(notesExpanded)
+    val editingNow = rememberUpdatedState(noteEditing)
+    val hasNotesNow = rememberUpdatedState(hasNotesThisMonth)
+    val selectedHasNoteNow = rememberUpdatedState(
+        store.entryOf(selectedDate)?.notes?.values?.any { it.isNotBlank() } == true,
+    )
+    val notesAtTopNow = rememberUpdatedState(notesListAtTop)
+    val openOverviewNow = rememberUpdatedState(onOpenOverview)
+    val closeOverviewNow = rememberUpdatedState(onCollapseOverview)
+    val expandNotesNow = rememberUpdatedState(onExpandNotes)
+    val collapseNotesNow = rememberUpdatedState(onCollapseNotes)
+
+    // 整张月帖共用的跟手手势：横向留给 pager；纵向越过 touchSlop 后先判定这一手要开哪一页，
+    // 然后整段消费、只改那个页面的进度。松手按“当前进度 + 速度投影”吸附。
+    val sheetGestureModifier = Modifier.pointerInput(overviewTravelPx, notesTravelPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial,
+            )
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            val slop = viewConfiguration.touchSlop
+            var dx = 0f
+            var dy = 0f
+            var decided = false
+            var claimed = false
+            var mode = VerticalDragMode.None
+            var direction = 0f
+            var travelPx = 0f
+            var startProgress = 0f
+            var overviewDriven = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                val up = change.changedToUpIgnoreConsumed()
+                if (!decided) {
+                    val delta = change.position - change.previousPosition
+                    dx += delta.x
+                    dy += delta.y
+                    if (abs(dx) + abs(dy) > slop) {
+                        decided = true
+                        val vertical = abs(dy) > abs(dx)
+                        if (
+                            vertical &&
+                            !up &&
+                            overviewJob?.isActive != true &&
+                            notesJob?.isActive != true &&
+                            !editingNow.value
+                        ) {
+                            val downPhase = dy > 0f
+                            mode = when {
+                                overviewOpenNow.value -> {
+                                    if (!downPhase) VerticalDragMode.CloseOverview else VerticalDragMode.None
+                                }
+                                notesExpandedNow.value -> {
+                                    if (downPhase && notesAtTopNow.value) {
+                                        VerticalDragMode.CloseNotes
+                                    } else {
+                                        VerticalDragMode.None
+                                    }
+                                }
+                                downPhase -> {
+                                    if (hasNotesNow.value) VerticalDragMode.OpenOverview else VerticalDragMode.None
+                                }
+                                else -> {
+                                    if (selectedHasNoteNow.value) VerticalDragMode.OpenNotes else VerticalDragMode.None
+                                }
+                            }
+                            if (mode != VerticalDragMode.None) {
+                                claimed = true
+                                when (mode) {
+                                    VerticalDragMode.OpenOverview,
+                                    VerticalDragMode.CloseOverview,
+                                    -> {
+                                        direction = 1f
+                                        travelPx = overviewTravelPx
+                                        overviewDriven = true
+                                        startProgress = overviewAmount
+                                    }
+                                    VerticalDragMode.OpenNotes,
+                                    VerticalDragMode.CloseNotes,
+                                    -> {
+                                        direction = -1f
+                                        travelPx = notesTravelPx
+                                        overviewDriven = false
+                                        startProgress = notesAmount
+                                    }
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+                if (!decided) continue
+                if (!claimed) {
+                    if (up) break
+                    continue
+                }
+
+                event.changes.forEach { it.consume() }
+                if (!up) {
+                    val towardProgress = direction * (change.position.y - down.position.y)
+                    val beyondSlop = when {
+                        towardProgress > 0f -> (towardProgress - slop).coerceAtLeast(0f)
+                        towardProgress < 0f -> (towardProgress + slop).coerceAtMost(0f)
+                        else -> 0f
+                    }
+                    val next = (startProgress + beyondSlop / travelPx).coerceIn(0f, 1f)
+                    if (overviewDriven) overviewAmount = next else notesAmount = next
+                } else {
+                    val velocityY = tracker.calculateVelocity().y
+                    val current = if (overviewDriven) overviewAmount else notesAmount
+                    val projected = (
+                        current + direction * velocityY / travelPx * RELEASE_FLING_SECONDS
+                        ).coerceIn(0f, 1f)
+                    val targetExpanded = projected >= 0.5f
+                    when (mode) {
+                        VerticalDragMode.OpenOverview -> if (targetExpanded) openOverviewNow.value()
+                        VerticalDragMode.CloseOverview -> if (!targetExpanded) closeOverviewNow.value()
+                        VerticalDragMode.OpenNotes -> if (targetExpanded) expandNotesNow.value()
+                        VerticalDragMode.CloseNotes -> if (!targetExpanded) collapseNotesNow.value()
+                        VerticalDragMode.None -> Unit
+                    }
+                    if (overviewDriven) {
+                        settleOverview(if (targetExpanded) 1f else 0f)
+                    } else {
+                        settleNotes(if (targetExpanded) 1f else 0f)
+                    }
+                    break
+                }
+            }
+        }
+    }
 
     LaunchedEffect(flight) {
         val f = flight ?: return@LaunchedEffect
@@ -344,48 +571,89 @@ internal fun MonthSheetHome(
                     short = short,
                     narrow = narrow,
                     noteEditing = noteEditing,
-                    notesExpanded = notesExpanded,
+                    notesAmount = notesAmount,
+                    overviewAmount = overviewAmount,
+                    paletteBlockHeight = paletteBlockHeight,
+                    pagerEnabled = !noteEditing &&
+                        !notesExpanded &&
+                        !overviewOpen &&
+                        overviewAmount <= 0.001f &&
+                        notesAmount <= 0.001f,
                     noteTargetSlot = noteTargetSlot,
                     noteDraft = noteDraft,
                     onDraftChange = onDraftChange,
                     onSelectNoteTarget = onSelectNoteTarget,
                     onSelectDate = onSelectDate,
                     onToggleNoteEditing = onToggleNoteEditing,
-                    onExpandNotes = onExpandNotes,
-                    onCollapseNotes = onCollapseNotes,
                     onEditNote = onEditNote,
+                    onNotesAtTopChange = { notesListAtTop = it },
                     dropTargets = dropTargets,
                     pulseDate = pulseDate,
                     pulseTick = pulseTick,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .then(sheetGestureModifier),
                 )
-                if (!noteEditing && !notesExpanded) {
-                    Spacer(Modifier.height(12.dp))
-                    MoodPaletteCard(
-                        entry = store.entryOf(selectedDate),
-                        colors = colors,
-                        short = short,
-                        narrow = narrow,
-                        onToggle = { id ->
-                            val adding = store.entryOf(selectedDate)?.colorIds?.contains(id) != true
-                            store.toggle(selectedDate, id, snapshots[id])
-                            if (adding) {
-                                val from = dotBounds[id]
-                                val to = dropTargets[selectedDate]
-                                val dotColor = paletteNow[id]
-                                pulseDate = selectedDate
-                                pulseTick++
-                                if (from != null && to != null && dotColor != null) {
-                                    flight = Flight(
-                                        from = from.center - layerOrigin,
-                                        to = to.center - layerOrigin,
-                                        color = dotColor,
-                                    )
-                                }
+                if (!noteEditing) {
+                    // 色盘让位的进度就是展开进度本身：手指往哪走、色盘就跟着收多少。
+                    // 用真实测到的高度报告折叠后的高度，纸帖的 weight 才能每一帧都接住这段空间，
+                    // 格子随手指长高；不是先算好一个时长，再把整页交给动画。
+                    val paletteFold = maxOf(overviewAmount, notesAmount)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = 1f - paletteFold
+                                clip = true
                             }
-                        },
-                        onDotBounds = { id, rect -> dotBounds[id] = rect },
-                    )
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val visibleHeight = (placeable.height * (1f - paletteFold))
+                                    .roundToInt()
+                                    .coerceIn(0, placeable.height)
+                                layout(placeable.width, visibleHeight) {
+                                    // 底边留在屏幕底部，露出来的始终是色盘的下半部；
+                                    // 纸帖往下长、色盘从上方被它盖住，回来时原路露出。
+                                    placeable.placeRelative(0, visibleHeight - placeable.height)
+                                }
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { paletteBlockHeightPx = it.height },
+                        ) {
+                            Spacer(Modifier.height(12.dp))
+                            MoodPaletteCard(
+                                entry = store.entryOf(selectedDate),
+                                colors = colors,
+                                short = short,
+                                narrow = narrow,
+                                onToggle = { id ->
+                                    // 跟手过程中、或已完全收起时都不接色盘点击。
+                                    if (paletteFold > 0.001f) return@MoodPaletteCard
+                                    val adding = store.entryOf(selectedDate)?.colorIds?.contains(id) != true
+                                    store.toggle(selectedDate, id, snapshots[id])
+                                    if (adding) {
+                                        val from = dotBounds[id]
+                                        val to = dropTargets[selectedDate]
+                                        val dotColor = paletteNow[id]
+                                        pulseDate = selectedDate
+                                        pulseTick++
+                                        if (from != null && to != null && dotColor != null) {
+                                            flight = Flight(
+                                                from = from.center - layerOrigin,
+                                                to = to.center - layerOrigin,
+                                                color = dotColor,
+                                            )
+                                        }
+                                    }
+                                },
+                                onDotBounds = { id, rect -> dotBounds[id] = rect },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -601,16 +869,18 @@ private fun MonthSheet(
     short: Boolean,
     narrow: Boolean,
     noteEditing: Boolean,
-    notesExpanded: Boolean,
+    notesAmount: Float,
+    overviewAmount: Float,
+    paletteBlockHeight: Dp,
+    pagerEnabled: Boolean,
     noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
     onSelectNoteTarget: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onToggleNoteEditing: () -> Unit,
-    onExpandNotes: () -> Unit,
-    onCollapseNotes: () -> Unit,
     onEditNote: (String) -> Unit,
+    onNotesAtTopChange: (Boolean) -> Unit,
     dropTargets: MutableMap<LocalDate, Rect>,
     pulseDate: LocalDate?,
     pulseTick: Int,
@@ -635,7 +905,7 @@ private fun MonthSheet(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.Top,
-            userScrollEnabled = !noteEditing && !notesExpanded,
+            userScrollEnabled = pagerEnabled,
         ) { page ->
             val pageMonth = anchorMonth.plusMonths((page - INITIAL_PAGE).toLong())
             val pageSelected = if (YearMonth.from(selectedDate) == pageMonth) {
@@ -643,6 +913,7 @@ private fun MonthSheet(
             } else {
                 pageMonth.atDay(selectedDate.dayOfMonth.coerceAtMost(pageMonth.lengthOfMonth()))
             }
+            val current = page == pagerState.currentPage
             MonthSheetPage(
                 month = pageMonth,
                 today = today,
@@ -651,17 +922,18 @@ private fun MonthSheet(
                 colors = colors,
                 short = short,
                 narrow = narrow,
-                noteEditing = noteEditing && page == pagerState.currentPage,
-                notesExpanded = notesExpanded && page == pagerState.currentPage,
+                noteEditing = noteEditing && current,
+                notesAmount = if (current) notesAmount else 0f,
+                overviewAmount = if (current) overviewAmount else 0f,
+                paletteBlockHeight = paletteBlockHeight,
                 noteTargetSlot = noteTargetSlot,
                 noteDraft = noteDraft,
                 onDraftChange = onDraftChange,
                 onSelectNoteTarget = onSelectNoteTarget,
                 onSelectDate = onSelectDate,
                 onToggleNoteEditing = onToggleNoteEditing,
-                onExpandNotes = onExpandNotes,
-                onCollapseNotes = onCollapseNotes,
                 onEditNote = onEditNote,
+                onNotesAtTopChange = onNotesAtTopChange,
                 dropTargets = dropTargets,
                 pulseDate = pulseDate,
                 pulseTick = pulseTick,
@@ -670,6 +942,16 @@ private fun MonthSheet(
     }
 }
 
+/**
+ * 月帖本体在三种形态间的连续插值：
+ *
+ * - 月视图：所有周按原高排列，下方是虚线 + 日帖；
+ * - 备注页：除选中周外的行随着 [notesAmount] 变矮退场，日帖区接住让出的高度并换入全文；
+ * - 纵览：整月行高从固定 dp 长到“撑满纸帖”，底部日帖区边缩边淡，格内色条换成备注索引。
+ *
+ * 所有尺寸都是进度的连续函数，所以手指停在哪里、页面就停在哪里；松手后的动画只是把这个
+ * 进度滑到 0 或 1，用的还是同一条布局路径，不存在两套版式交接时的闪烁或重影。
+ */
 @Composable
 private fun MonthSheetPage(
     month: YearMonth,
@@ -680,55 +962,96 @@ private fun MonthSheetPage(
     short: Boolean,
     narrow: Boolean,
     noteEditing: Boolean,
-    notesExpanded: Boolean,
+    notesAmount: Float,
+    overviewAmount: Float,
+    paletteBlockHeight: Dp,
     noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
     onSelectNoteTarget: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onToggleNoteEditing: () -> Unit,
-    onExpandNotes: () -> Unit,
-    onCollapseNotes: () -> Unit,
     onEditNote: (String) -> Unit,
+    onNotesAtTopChange: (Boolean) -> Unit,
     dropTargets: MutableMap<LocalDate, Rect>,
     pulseDate: LocalDate?,
     pulseTick: Int,
 ) {
-        val grid = remember(month) { MonthGrid.of(month) }
-        val selectedRow = remember(month, selectedDate) {
-            grid.weeks.indexOfFirst { selectedDate in it }
-        }
-        // 写备注或展开备注时，整月都收成选中那一周：文字和日历同时留在眼前。
-        val weeks = if ((noteEditing || notesExpanded) && selectedRow >= 0) {
-            listOf(grid.weeks[selectedRow])
-        } else {
-            grid.weeks
-        }
-        val tightSix = short && weeks.size >= 6
-        val cellHeight = when {
-            tightSix -> 46.dp
-            short -> 52.dp
-            narrow -> 56.dp
-            else -> 58.dp
-        }
-        val cellPad = when {
-            tightSix -> 1.dp
-            short -> 4.dp
-            narrow -> 5.dp
-            else -> 6.dp
-        }
+    val density = LocalDensity.current
+    val grid = remember(month) { MonthGrid.of(month) }
+    val selectedRow = remember(month, selectedDate) {
+        grid.weeks.indexOfFirst { selectedDate in it }
+    }
+    val tightSix = short && grid.weeks.size >= 6
+    val cellHeight = when {
+        tightSix -> 46.dp
+        short -> 52.dp
+        narrow -> 56.dp
+        else -> 58.dp
+    }
+    val cellPad = when {
+        tightSix -> 1.dp
+        short -> 4.dp
+        narrow -> 5.dp
+        else -> 6.dp
+    }
+    val weekdayHeight = with(density) { 15.sp.toDp() } + 5.dp
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // 纵览最终会把色盘让出的高度也吃进月历。动画 / 跟手途中纸帖的当前高度是
+        // H0 + p·色盘高度，所以把剩余那一段补回来就是 p=1 时的固定基准；
+        // 每一行都从月视图的 dp 高连续长到这个基准 / 行数。
+        val finalSheetHeight = maxHeight + paletteBlockHeight * (1f - overviewAmount)
+        val overviewRowHeight = (
+            (finalSheetHeight - 10.dp - weekdayHeight - 4.dp) / grid.weeks.size
+            ).coerceAtLeast(cellHeight)
+        val notesExpandedNow = notesAmount >= 0.999f
+
         Column(
-            modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 8.dp, top = 10.dp),
         ) {
             WeekdayRow(colors = colors)
-            Column(modifier = Modifier.fillMaxWidth()) {
-                weeks.forEach { week ->
-                    key(week.first()) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            week.forEach { date ->
-                                val inMonth = YearMonth.from(date) == month
-                                key(date) {
-                                    if (inMonth) {
+            grid.weeks.forEachIndexed { rowIndex, week ->
+                val selectedWeek = rowIndex == selectedRow
+                if (noteEditing && !selectedWeek) return@forEachIndexed
+                val rowHeight = when {
+                    overviewAmount > 0f -> cellHeight + (overviewRowHeight - cellHeight) * overviewAmount
+                    notesAmount > 0f && !selectedWeek -> cellHeight * (1f - notesAmount)
+                    else -> cellHeight
+                }
+                val rowAlpha = if (notesAmount > 0f && !selectedWeek) {
+                    (1f - notesAmount * 1.35f).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                if (!selectedWeek && rowAlpha <= 0f) return@forEachIndexed
+                key(week.first()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowHeight)
+                            .graphicsLayer { alpha = rowAlpha },
+                    ) {
+                        week.forEach { date ->
+                            val inMonth = YearMonth.from(date) == month
+                            key(date) {
+                                if (inMonth) {
+                                    if (overviewAmount > 0f) {
+                                        MorphDayCell(
+                                            date = date,
+                                            entry = entryOf(date),
+                                            today = today,
+                                            isSelected = date == selectedDate,
+                                            onSelect = onSelectDate,
+                                            colors = colors,
+                                            short = short,
+                                            cellPad = cellPad,
+                                            overviewProgress = overviewAmount,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
                                         MonthDayCell(
                                             date = date,
                                             entry = entryOf(date),
@@ -736,42 +1059,386 @@ private fun MonthSheetPage(
                                             isSelected = date == selectedDate,
                                             onSelect = onSelectDate,
                                             colors = colors,
-                                            cellHeight = cellHeight,
+                                            cellHeight = rowHeight,
                                             cellPad = cellPad,
                                             short = short,
                                             dropTargets = dropTargets,
                                             pulseToken = if (pulseDate == date) pulseTick else null,
                                             modifier = Modifier.weight(1f),
                                         )
-                                    } else {
-                                        Box(Modifier.weight(1f).height(cellHeight))
                                     }
+                                } else {
+                                    Spacer(Modifier.weight(1f).fillMaxHeight())
                                 }
                             }
                         }
                     }
                 }
             }
-            DottedDivider(colors = colors, top = if (short) 6.dp else 6.dp)
-            DayArea(
-                date = selectedDate,
-                today = today,
-                entry = entryOf(selectedDate),
-                colors = colors,
-                short = short,
-                noteEditing = noteEditing,
-                notesExpanded = notesExpanded,
-                noteTargetSlot = noteTargetSlot,
-                noteDraft = noteDraft,
-                onDraftChange = onDraftChange,
-                onSelectNoteTarget = onSelectNoteTarget,
-                onToggleNoteEditing = onToggleNoteEditing,
-                onExpandNotes = onExpandNotes,
-                onCollapseNotes = onCollapseNotes,
-                onEditNote = onEditNote,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+
+            if (overviewAmount >= 0.999f) {
+                Spacer(Modifier.fillMaxWidth().height(4.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds()
+                        .graphicsLayer {
+                            alpha = if (overviewAmount > 0f) {
+                                (1f - overviewAmount * 1.6f).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                        },
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DottedDivider(colors = colors, top = 6.dp)
+                        DayArea(
+                            date = selectedDate,
+                            today = today,
+                            entry = entryOf(selectedDate),
+                            colors = colors,
+                            short = short,
+                            noteEditing = noteEditing,
+                            notesProgress = if (overviewAmount > 0f) 0f else notesAmount,
+                            noteTargetSlot = noteTargetSlot,
+                            noteDraft = noteDraft,
+                            onDraftChange = onDraftChange,
+                            onSelectNoteTarget = onSelectNoteTarget,
+                            onToggleNoteEditing = onToggleNoteEditing,
+                            onEditNote = onEditNote,
+                            onNotesAtTopChange = onNotesAtTopChange,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+/**
+ * 正在从月视图长成整月纵览时的一格。日期、农历和选中的位置始终不动，变的只有高度：
+ *
+ * - 色条先随进度淡出；
+ * - 格子够高后，备注索引再淡入（条数仍按这一格真正分到的高度现算，六行 / 小屏 / 大字号
+ *   都只会少露，不裁字）；
+ * - 今天 / 选中的底与描边从月视图样式连续过渡到纵览样式，数字不会跳。
+ *
+ * 到 [overviewProgress] = 1 时就是纵览格；= 0 时与普通月帖格同构。普通静止态仍走
+ * [MonthDayCell]，所以这里只服务过渡与展开后的纵览。
+ */
+@Composable
+private fun MorphDayCell(
+    date: LocalDate,
+    entry: DayEntry?,
+    today: LocalDate,
+    isSelected: Boolean,
+    onSelect: (LocalDate) -> Unit,
+    colors: MonthSheetColors,
+    short: Boolean,
+    cellPad: Dp,
+    overviewProgress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val p = overviewProgress.coerceIn(0f, 1f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = tween(120),
+        label = "dayPress",
+    )
+    val isToday = date == today
+    val radius = if (isToday) 20.dp else 18.dp
+    val markScale = if (isToday) 1.04f + (1f - 1.04f) * p else 1f
+    val borderWidth = if (isToday) 2.dp else 1.6.dp
+    val bg = if (isToday) colors.primaryContainer else Color.Transparent
+    val border by animateColorAsState(
+        targetValue = if (isToday || isSelected) colors.primary else Color.Transparent,
+        animationSpec = tween(200),
+        label = "dayBorder",
+    )
+    val almanac = remember(date) { Almanac.of(date) }
+    val dayNotes = rememberHomeNotes(entry).filter { it.text.isNotBlank() }
+    val previewTexts = remember(dayNotes) {
+        dayNotes.take(3).map { note ->
+            // 索引只占一行：原文的换行、连续空白压成一个空格，方便扫读；库里的正文不动。
+            note.text.trim().replace(Regex("\\s+"), " ")
+        }
+    }
+    val noteCount = dayNotes.size
+    val hasNote = entry?.notes?.any { it.value.isNotEmpty() } == true
+    val dayColors = entry?.colorIds.orEmpty().mapNotNull { recordColor(entry, it) }
+    val normalDotColor = if (isToday) {
+        colors.onPrimaryContainer.copy(alpha = 0.45f)
+    } else {
+        colors.inkSoft
+    }
+    val fallbackDot = if (isToday) {
+        colors.onPrimaryContainer.copy(alpha = 0.50f)
+    } else {
+        colors.muted
+    }
+    // 展开后的小点是「当天涂的第一颗颜色」；只有文字、没有涂色的日子退回一颗中性灰点。
+    val overviewDotColor = dayColors.firstOrNull() ?: if (noteCount > 0) fallbackDot else null
+    val numberColor = when {
+        isToday -> colors.onPrimaryContainer
+        isSelected -> colors.primary
+        else -> colors.ink
+    }
+    val subtitleColor = when {
+        isToday -> colors.onPrimaryContainer.copy(alpha = 0.70f)
+        isSelected -> colors.inkSoft
+        else -> colors.muted
+    }
+    val previewInk = if (isToday) {
+        colors.onPrimaryContainer.copy(alpha = 0.86f)
+    } else {
+        colors.inkSoft
+    }
+    val cueInk = if (isToday) {
+        colors.onPrimaryContainer.copy(alpha = 0.62f)
+    } else {
+        colors.muted
+    }
+    val previewBg = lerp(
+        if (isToday) colors.primaryContainer else colors.sheet,
+        if (isToday) colors.onPrimaryContainer else colors.ink,
+        0.06f,
+    )
+    val stripEmptyColor = if (isToday) {
+        lerp(colors.primaryContainer, colors.onPrimaryContainer, 0.22f)
+    } else {
+        colors.stripEmpty
+    }
+    val density = LocalDensity.current
+    val numberLineHeight = 20.sp
+    val subtitleLineHeight = if (short) 13.sp else 14.sp
+    val previewLineHeight = 12.sp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
+            }
+            .drawBehind {
+                // 与 MonthDayCell 一样，只让今天的高亮底和描边略微放大；到纵览时收回到 1。
+                val s = markScale
+                val w = size.width * s
+                val h = size.height * s
+                val left = (size.width - w) / 2f
+                val top = (size.height - h) / 2f
+                val corner = CornerRadius(radius.toPx() * s)
+                if (bg.alpha > 0.001f) {
+                    drawRoundRect(
+                        color = bg,
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        cornerRadius = corner,
+                    )
+                }
+                if (border.alpha > 0.001f) {
+                    val sw = borderWidth.toPx()
+                    val inset = sw / 2f
+                    drawRoundRect(
+                        color = border,
+                        topLeft = Offset(left + inset, top + inset),
+                        size = Size(w - sw, h - sw),
+                        cornerRadius = CornerRadius(radius.toPx() * s - inset),
+                        style = Stroke(width = sw),
+                    )
+                }
+            }
+            .clip(RoundedCornerShape(radius))
+            .clickable(interactionSource = interaction, indication = null) { onSelect(date) }
+            .semantics {
+                contentDescription = if (p >= 0.5f) {
+                    buildString {
+                        append("${date.monthValue}月${date.dayOfMonth}日，")
+                        append(HOME_WEEKDAY_NAMES[date.dayOfWeek.value - 1])
+                        if (noteCount > 0) append("，$noteCount 条备注，点击查看")
+                    }
+                } else {
+                    "${date.monthValue}月${date.dayOfMonth}日，" +
+                        HOME_WEEKDAY_NAMES[date.dayOfWeek.value - 1] +
+                        (if (hasNote) "，有备注" else "")
+                }
+            },
+    ) {
+        val overviewTopPad = if (short) 2.dp else 4.dp
+        val overviewBottomPad = if (short) 0.5.dp else 1.dp
+        val topPad = cellPad + (overviewTopPad - cellPad) * p
+        val bottomPad = cellPad + (overviewBottomPad - cellPad) * p
+        // sp 会跟着系统字号缩放；格子高度是 dp，给每行留的额度也要按真实字号算，
+        // 这样调大字号只会少露一条，不会把最后半行字裁掉。
+        val expandedNumberHeight = maxOf(24.dp, with(density) { numberLineHeight.toDp() })
+        val numberHeight = 24.dp + (expandedNumberHeight - 24.dp) * p
+        val previewHeight = maxOf(
+            if (short) 14.dp else 15.dp,
+            with(density) { previewLineHeight.toDp() } + 2.dp,
+        )
+        val previewGap = if (short) 1.5.dp else 2.dp
+        val previewSidePad = if (short) 1.dp else 2.dp
+        val previewInnerPad = if (short) 2.dp else 3.dp
+        val cueHeight = maxOf(12.dp, with(density) { previewLineHeight.toDp() })
+        val normalContentGap = if (short) 2.dp else 3.dp
+        val contentGap = normalContentGap + (3.dp - normalContentGap) * p
+        val headerHeight = topPad +
+            numberHeight +
+            1.dp +
+            with(density) { subtitleLineHeight.toDp() } +
+            contentGap +
+            bottomPad
+        val availableHeight = (maxHeight - headerHeight).coerceAtLeast(0.dp)
+        var shown = 0
+        for (candidate in minOf(3, noteCount) downTo 0) {
+            val previewsHeight = if (candidate == 0) {
+                0.dp
+            } else {
+                previewHeight * candidate + previewGap * (candidate - 1)
+            }
+            val cueHeightWithGap = if (noteCount > candidate) {
+                if (candidate == 0) cueHeight else previewGap + cueHeight
+            } else {
+                0.dp
+            }
+            if (previewsHeight + cueHeightWithGap <= availableHeight) {
+                shown = candidate
+                break
+            }
+        }
+        val showCue = noteCount > shown && (shown > 0 || availableHeight >= cueHeight)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = topPad, bottom = bottomPad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(numberHeight)
+                    .widthIn(min = 26.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = date.dayOfMonth.toString(),
+                    fontFamily = LocalDisplayFontFamily.current,
+                    fontSize = 20.sp,
+                    lineHeight = numberLineHeight,
+                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = (-0.025).em,
+                    color = numberColor,
+                    maxLines = 1,
+                )
+                // 月视图的小点是「有备注」的灰点，纵览的小点是当天第一颗颜色；
+                // 两个点都锚在日期数字右上角，随手指在同一个位置交接。
+                if (hasNote && p < 1f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 2.dp, y = (-1).dp)
+                            .size(4.dp)
+                            .background(
+                                normalDotColor.copy(alpha = normalDotColor.alpha * (1f - p)),
+                                CircleShape,
+                            ),
+                    )
+                }
+                if (overviewDotColor != null && p > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 2.dp, y = (-1).dp)
+                            .size(4.dp)
+                            .background(
+                                overviewDotColor.copy(alpha = overviewDotColor.alpha * p),
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = almanac.cellText,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontSize = if (short) 9.5.sp else 10.sp,
+                lineHeight = subtitleLineHeight,
+                letterSpacing = 0.01.em,
+                color = subtitleColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
+            Spacer(Modifier.height(contentGap))
+            if (p < OVERVIEW_STRIP_FADE_END) {
+                val stripAlpha = (1f - p / OVERVIEW_STRIP_FADE_END).coerceIn(0f, 1f)
+                DayStrip(
+                    colors = dayColors,
+                    selected = isSelected,
+                    emptyColor = stripEmptyColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = stripAlpha },
+                )
+            } else if (shown > 0 || showCue) {
+                val notesAlpha = (
+                    (p - OVERVIEW_STRIP_FADE_END) / (1f - OVERVIEW_STRIP_FADE_END)
+                    ).coerceIn(0f, 1f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = previewSidePad)
+                        .graphicsLayer { alpha = notesAlpha },
+                    verticalArrangement = Arrangement.spacedBy(previewGap),
+                ) {
+                    previewTexts.take(shown).forEach { line ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(previewHeight)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(previewBg)
+                                .padding(horizontal = previewInnerPad),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = line,
+                                fontSize = 9.5.sp,
+                                lineHeight = previewLineHeight,
+                                color = previewInk,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (showCue) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(cueHeight),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = "…",
+                                modifier = Modifier.padding(start = previewInnerPad),
+                                fontSize = 10.sp,
+                                lineHeight = previewLineHeight,
+                                color = cueInk,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1073,15 +1740,14 @@ private fun DayArea(
     colors: MonthSheetColors,
     short: Boolean,
     noteEditing: Boolean,
-    notesExpanded: Boolean,
+    notesProgress: Float,
     noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
     onSelectNoteTarget: (String) -> Unit,
     onToggleNoteEditing: () -> Unit,
-    onExpandNotes: () -> Unit,
-    onCollapseNotes: () -> Unit,
     onEditNote: (String) -> Unit,
+    onNotesAtTopChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val almanac = remember(date) { Almanac.of(date) }
@@ -1096,33 +1762,7 @@ private fun DayArea(
     }
     val hasNote = entry?.notes?.any { it.value.isNotEmpty() } == true
     val bigSize = if (short) 36.sp else 43.sp
-    val expandThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val requestExpand = rememberUpdatedState(onExpandNotes)
-    val canSwipeUp = hasNote && !noteEditing && !notesExpanded
-    Column(
-        modifier = modifier.then(
-            if (canSwipeUp) {
-                Modifier.pointerInput(date, noteEditing, notesExpanded) {
-                    var upward = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { upward = 0f },
-                        onDragCancel = { upward = 0f },
-                        onDragEnd = {
-                            if (upward > expandThresholdPx) requestExpand.value()
-                            upward = 0f
-                        },
-                    ) { change, dragAmount ->
-                        // 手指上推时 dragAmount 为负；中途往下回一点就抵消，别把犹豫算成上滑。
-                        upward = if (dragAmount < 0f) upward - dragAmount
-                        else (upward - dragAmount).coerceAtLeast(0f)
-                        change.consume()
-                    }
-                }
-            } else {
-                Modifier
-            },
-        ),
-    ) {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1215,14 +1855,32 @@ private fun DayArea(
                 colors = colors,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
-        } else if (notesExpanded) {
+        } else if (notesProgress >= NOTES_EXPANDED_AT) {
+            val alpha = (
+                (notesProgress - NOTES_EXPANDED_AT) / (1f - NOTES_EXPANDED_AT)
+                ).coerceIn(0f, 1f)
             ExpandedNotes(
                 date = date,
                 entry = entry,
                 colors = colors,
                 onEditNote = onEditNote,
-                onCollapseNotes = onCollapseNotes,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                onAtTopChange = onNotesAtTopChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .graphicsLayer { this.alpha = alpha },
+            )
+        } else if (notesProgress > 0f) {
+            val alpha = (1f - notesProgress / NOTES_EXPANDED_AT).coerceIn(0f, 1f)
+            CollapsedNotes(
+                date = date,
+                entry = entry,
+                colors = colors,
+                onEditNote = onEditNote,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .graphicsLayer { this.alpha = alpha },
             )
         } else if (hasNote) {
             CollapsedNotes(
@@ -1230,7 +1888,6 @@ private fun DayArea(
                 entry = entry,
                 colors = colors,
                 onEditNote = onEditNote,
-                onExpandNotes = onExpandNotes,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
@@ -1473,7 +2130,6 @@ private fun CollapsedNotes(
     entry: DayEntry?,
     colors: MonthSheetColors,
     onEditNote: (String) -> Unit,
-    onExpandNotes: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val notes = rememberHomeNotes(entry)
@@ -1611,7 +2267,7 @@ private fun ExpandedNotes(
     entry: DayEntry?,
     colors: MonthSheetColors,
     onEditNote: (String) -> Unit,
-    onCollapseNotes: () -> Unit,
+    onAtTopChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val notes = rememberHomeNotes(entry)
@@ -1619,34 +2275,16 @@ private fun ExpandedNotes(
     LaunchedEffect(date) {
         if (scroll.value > 0) scroll.scrollTo(0)
     }
-    val thresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
-    val requestCollapse = rememberUpdatedState(onCollapseNotes)
-    val connection = remember(thresholdPx) {
-        object : NestedScrollConnection {
-            private var downward = 0f
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (available.y > 0f) {
-                    downward += available.y
-                    if (downward > thresholdPx) {
-                        downward = 0f
-                        requestCollapse.value()
-                    }
-                } else if (available.y < 0f) {
-                    downward = 0f
-                }
-                return Offset.Zero
-            }
+    // 全文列表滚回顶边后，下一次下滑才归外层的跟手收起用；列表没到顶时不能抢手势。
+    // 进度越过阈值前列表还在折叠备注的淡出阶段，此时 onAtTopChange 保持上一次值；
+    // 首次进入展开态时这个 effect 会先报一次 true，因为新列表的 scroll 值是 0。
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.value == 0 }.collect { atTop ->
+            onAtTopChange(atTop)
         }
     }
     Column(
         modifier = modifier
-            .nestedScroll(connection)
             .verticalScroll(scroll)
             .padding(
                 start = NOTES_HORIZONTAL_PADDING,
@@ -1987,47 +2625,63 @@ private fun MoodPaletteCard(
                 vertical = if (short) 9.dp else 12.dp,
             ),
         ) {
-            if (ids.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 2.dp, end = 2.dp, bottom = if (short) 4.dp else 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    ids.forEach { id ->
-                        val c = remember(id) { Palette.byId(id) } ?: return@forEach
-                        val name = c.displayName()
-                        val dot = recordColor(entry, id)
-                        Row(
-                            modifier = Modifier.height(if (short) 15.dp else 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val dotSize = if (short) 28.dp else 31.dp
+                // 图例不是贴着托盘内边排的：它的小圆点左边缘要对齐下方第一列色点
+                // 「选中态」最外侧墨环的左边缘。这样上面那行名字和下面色盘共用一个
+                // 视觉起点；未选中的圆点只会在这条线右边约 4dp（选中态本来就向外
+                // 鼓出一圈），不会再出现现在这种"图例贴在托盘边、色盘整体往里缩
+                // 了一大截"的错位。按真实宽度现算，窄屏 / 短屏也会自动对齐。
+                val legendStart = selectedSwatchLeftInset(maxWidth, dotSize).coerceAtLeast(0.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (ids.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = legendStart,
+                                    end = 2.dp,
+                                    bottom = if (short) 4.dp else 6.dp,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .background(dot ?: colors.faint, CircleShape),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = name,
-                                fontSize = if (short) 9.5.sp else 10.sp,
-                                lineHeight = if (short) 15.sp else 16.sp,
-                                color = colors.muted,
-                                maxLines = 1,
-                            )
+                            ids.forEach { id ->
+                                val c = remember(id) { Palette.byId(id) } ?: return@forEach
+                                val name = c.displayName()
+                                val dot = recordColor(entry, id)
+                                Row(
+                                    modifier = Modifier.height(if (short) 15.dp else 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .background(dot ?: colors.faint, CircleShape),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = name,
+                                        fontSize = if (short) 9.5.sp else 10.sp,
+                                        lineHeight = if (short) 15.sp else 16.sp,
+                                        color = colors.muted,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
+                    ColorPicker(
+                        selectedIds = ids,
+                        onToggle = onToggle,
+                        onDotBounds = onDotBounds,
+                        dotSize = dotSize,
+                        rowSpacing = if (short) 4.dp else 7.dp,
+                        columnSpacing = COLOR_PICKER_COLUMN_SPACING,
+                        ringGapColor = colors.tray,
+                    )
                 }
             }
-            ColorPicker(
-                selectedIds = ids,
-                onToggle = onToggle,
-                onDotBounds = onDotBounds,
-                dotSize = if (short) 28.dp else 31.dp,
-                rowSpacing = if (short) 4.dp else 7.dp,
-                ringGapColor = colors.tray,
-            )
         }
     }
 }

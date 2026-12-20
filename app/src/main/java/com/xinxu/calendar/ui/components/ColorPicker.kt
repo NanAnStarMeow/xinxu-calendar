@@ -47,11 +47,39 @@ import com.xinxu.calendar.ui.theme.currentColor
 import com.xinxu.calendar.ui.theme.displayName
 
 /** 一行六颗，两行正好十二色。 */
-private const val DOTS_PER_ROW = 6
+internal const val COLOR_PICKER_COLUMNS = 6
+
+/** 色点格之间的列缝。色盘上方图例的对齐也按这个宽度算格子中心。 */
+internal val COLOR_PICKER_COLUMN_SPACING = 2.dp
 
 /** 选中时由圆鼓成圆角方块；这是蓝本里 31dp 色点的 11dp 圆角。 */
 private val SELECTED_CORNER = 11.dp
 private const val SELECTED_SCALE = 1.035f
+
+/** 选中态在色点外面画的那圈「底色缝 + 墨环」。 */
+private val SELECTED_RING_GAP = 2.dp
+private val SELECTED_RING_WIDTH = 1.6.dp
+
+/** 一格色点能拿到多少宽度（六等分、扣掉五条列缝）。 */
+internal fun colorPickerCellWidth(totalWidth: Dp): Dp =
+    (totalWidth - COLOR_PICKER_COLUMN_SPACING * (COLOR_PICKER_COLUMNS - 1)) / COLOR_PICKER_COLUMNS
+
+/**
+ * 第一列色点在**选中态**下，最外侧墨环的左边缘离色盘左边缘有多远。
+ *
+ * 托盘上方那行「小圆点 + 颜色名」的起点要和这条线对齐：选中态的墨环是整个色盘
+ * 最靠左的可见边界；色点本身没有选中时会缩进到这条线右边约 4dp，看起来是
+ * 「选中态向外鼓出一圈」，而不是两套互不相干的左边距。
+ *
+ * 用实际可用宽度现算，而不是写死一个 dp：色点格是六等分宽度，屏幕宽一点，
+ * 第一列圆心就右移一点，写死的边距在别的机型上马上又会错开。
+ */
+internal fun selectedSwatchLeftInset(totalWidth: Dp, dotSize: Dp): Dp {
+    val cell = colorPickerCellWidth(totalWidth)
+    // graphicsLayer 对选中态整体放大；墨环外半径是 (色点半边 + 缝 + 环) × 选中缩放。
+    val outerRadius = (dotSize / 2 + SELECTED_RING_GAP + SELECTED_RING_WIDTH) * SELECTED_SCALE
+    return cell / 2 - outerRadius
+}
 
 /**
  * 十二色取色盘（月帖版）。
@@ -72,10 +100,10 @@ fun ColorPicker(
     onDotBounds: ((String, Rect) -> Unit)? = null,
     dotSize: Dp = 31.dp,
     rowSpacing: Dp = 7.dp,
-    columnSpacing: Dp = 2.dp,
+    columnSpacing: Dp = COLOR_PICKER_COLUMN_SPACING,
     ringGapColor: Color = MaterialTheme.colorScheme.surface,
 ) {
-    val rows = Palette.colors.chunked(DOTS_PER_ROW)
+    val rows = Palette.colors.chunked(COLOR_PICKER_COLUMNS)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(rowSpacing),
@@ -172,8 +200,8 @@ private fun ColorSwatch(
                     if (selected) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val baseHalf = size.minDimension / 2f
-                        val gap = 2.dp.toPx()
-                        val ring = 1.6.dp.toPx()
+                        val gap = SELECTED_RING_GAP.toPx()
+                        val ring = SELECTED_RING_WIDTH.toPx()
                         val outer = baseHalf + gap + ring
                         drawRoundRect(
                             color = ink,
