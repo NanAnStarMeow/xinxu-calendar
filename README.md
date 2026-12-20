@@ -8,7 +8,7 @@
 
 给每天涂上色彩，绘制岁月，留下足迹。
 
-<img src="docs/screenshots/m11-month.png" width="300" alt="月视图"> <img src="docs/screenshots/m11-note-tags.png" width="300" alt="备注标签条"> <img src="docs/screenshots/m11-stats.png" width="300" alt="月度统计">
+<img src="docs\screenshots\v0.7-month.png" width="300" alt="月视图"> <img src="docs\screenshots\v0.7-note.png" width="300" alt="备注标签条"> <img src="docs\screenshots\v0.7-stats.png" width="300" alt="月度统计">
 
 ## 为什么做这个
 
