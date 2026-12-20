@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +57,10 @@ import com.xinxu.calendar.ui.theme.panelContainer
  * 完整的选择器。色盘仍然是原来的调色盘页。
  *
  * 2026-12-20：首页收成「月帖」这一套之后，主题页不再分「时尚 / 轻简」两套布局，
- * 只留配色。统计的入口从首页页头收进这里（「回顾」组），原来的月度 / 年度视图不变。
+ * 只留配色。设置里的「回顾 · 统计」入口已删（和首页页头的统计按钮重复，后者保留）。
+ *
+ * 背景（surfaceVariant）铺满整窗，包括状态栏和手势条底下；内容自己按系统栏让开。
+ * 这样和主页一样是"一张底"，不会再在顶部 / 底部露出一条别的颜色。
  *
  * 深色模式**仍然没有开关**（按需求刻意不加）：它继续跟随系统。
  */
@@ -65,7 +71,6 @@ fun SettingsScreen(
     onExport: () -> Unit,
     onImport: () -> Unit,
     onOpenColorLab: () -> Unit,
-    onOpenStats: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +84,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
         ) {
@@ -116,7 +122,7 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = KubaiGlyph.Palette,
                         title = "主题",
-                        subtitle = "换一套种子色，整套界面跟着染",
+                        subtitle = "换一套种子色与日期字体",
                         onClick = { themePickerOpen.value = true },
                     ),
                     SettingsItem(
@@ -124,20 +130,6 @@ fun SettingsScreen(
                         title = "色盘",
                         subtitle = "自定义12色块",
                         onClick = onOpenColorLab,
-                    ),
-                ),
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            SettingsGroup(
-                title = "回顾",
-                items = listOf(
-                    SettingsItem(
-                        icon = KubaiGlyph.Stats,
-                        title = "统计",
-                        subtitle = "回看这个月的颜色与足迹",
-                        onClick = onOpenStats,
                     ),
                 ),
             )

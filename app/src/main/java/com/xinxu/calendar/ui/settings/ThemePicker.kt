@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,10 +23,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +56,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +68,9 @@ import com.xinxu.calendar.ui.motion.XinxuMotion
 import com.xinxu.calendar.ui.theme.AccentStore
 import com.xinxu.calendar.ui.theme.Accents
 import com.xinxu.calendar.data.Oklch
+import com.xinxu.calendar.ui.theme.DisplayFontOption
+import com.xinxu.calendar.ui.theme.DisplayFontStore
+import com.xinxu.calendar.ui.theme.panelContainer
 import com.xinxu.calendar.ui.theme.ThemeEngine
 
 /**
@@ -71,9 +80,10 @@ import com.xinxu.calendar.ui.theme.ThemeEngine
  * 一条色相条和六颗推荐色；拖色相或点推荐色的那一刻，整个界面就跟着变 ——
  * 设置页自己就是预览。
  *
- * ## 2026-12-20：主题页只换配色
+ * ## 2026-12-20：主题页换配色 + 日期字体
  *
- * 这一页现在只换**配色**：下面这套 [AccentPicker]，一个种子染整个软件。
+ * 配色是下面这套 [AccentPicker]，一个种子染整个软件；再下面「字体」可选日期展示字
+ * 用默认的衬线，还是跟随手机系统字体（只动月份大标题和日期数字，正文不动）。
  * （2026-12-20：首页收成「月帖」之后，原来的时尚 / 轻简两套布局选择器已删除。）
  *
  * ## 为什么不只是"换主色"
@@ -391,7 +401,7 @@ private fun SuggestionDot(
  * 设置页只有一行「主题」，点它才打开这一层。里面分两块：
  *
  * - **配色**：[AccentPicker]，预设三颗 + 自定义色轮，选了立刻整屏生效；
- * - 首页收成「月帖」这一套之后，这里只换配色。
+ * - 首页收成「月帖」这一套之后，这里换配色，另外加了一组「字体」：默认 / 跟随系统。
  *
  * 两块共用「选中即生效」的语言，也都直接长在预览里：整页底色就是 `background`，
  * 拖动色相条、点任意一颗色点，这一页自己先变。
@@ -414,6 +424,8 @@ fun ThemePickerScreen(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 背景已经由外层 Surface 铺到状态栏 / 手势条底下；内容自己让开系统栏。
+                .windowInsetsPadding(WindowInsets.systemBars)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -438,7 +450,7 @@ fun ThemePickerScreen(onDismiss: () -> Unit) {
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "换一套种子色；十二色不动",
+                        text = "换一套种子色与日期字体；十二色不动",
                         fontSize = 11.5.sp,
                         color = scheme.onSurfaceVariant,
                     )
@@ -456,9 +468,126 @@ fun ThemePickerScreen(onDismiss: () -> Unit) {
                 SectionLabel("配色")
                 AccentPicker()
 
+                Spacer(Modifier.height(18.dp))
+
+                SectionLabel("字体")
+                DisplayFontPicker()
+
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+}
+
+/**
+ * 字体口径选择：两张并排的预览卡，卡片里的「20 十二月」就用那套字体来画。
+ *
+ * 只改日期展示字（月份大标题、日历格数字、日帖头大号日期），不动正文和按钮 ——
+ * 和 [DisplayFontStore] 里说的一致。选中即生效，没有单独的保存键。
+ */
+@Composable
+private fun DisplayFontPicker(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val current = DisplayFontStore.option
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FontOptionCard(
+            option = DisplayFontOption.Default,
+            sampleFamily = FontFamily.Serif,
+            caption = "衬线日期字",
+            selected = current == DisplayFontOption.Default,
+            onClick = { DisplayFontStore.setOption(context, DisplayFontOption.Default) },
+            modifier = Modifier.weight(1f),
+        )
+        FontOptionCard(
+            option = DisplayFontOption.System,
+            sampleFamily = FontFamily.Default,
+            caption = "手机自己的字体",
+            selected = current == DisplayFontOption.System,
+            onClick = { DisplayFontStore.setOption(context, DisplayFontOption.System) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** 字体选择里的一张卡：上面是那套字体的日期样张，下面是选项名和小说明。 */
+@Composable
+private fun FontOptionCard(
+    option: DisplayFontOption,
+    sampleFamily: FontFamily,
+    caption: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    val background = if (selected) scheme.primaryContainer else scheme.panelContainer
+    val foreground = if (selected) scheme.onPrimaryContainer else scheme.onSurface
+    val secondary = if (selected) {
+        scheme.onPrimaryContainer.copy(alpha = 0.72f)
+    } else {
+        scheme.onSurfaceVariant
+    }
+    val edge = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(background)
+            .border(if (selected) 1.6.dp else 1.dp, edge, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = "日期字体：${option.label}"
+                this.selected = selected
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "20",
+                fontFamily = sampleFamily,
+                fontSize = 25.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = foreground,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "十二月",
+                fontFamily = sampleFamily,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = foreground,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            SelectedMark(selected = selected)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = option.label,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = foreground,
+        )
+        Text(
+            text = caption,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            color = secondary,
+        )
     }
 }
 

@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -113,6 +115,9 @@ private const val STATS_EXIT_SETTLE_MS = 200L
  * 旧的「备注索引 / 周视图展开 / 按颜色分框的编辑态 / 底部让位」整套状态已经删掉 ——
  * 备注现在只有一处：纸内、日帖头下方。折叠态按屏幕高度展示能完整放下的备注，
  * 再往下渐隐一条提示；上滑后月历收成一周，下面摊开全部备注的完整内容。
+ * 点「写备注」后，输入框上方是一排色签：当天涂过的颜色 + 留白，默认落在第一个还没写字的
+ * 颜色上；点色签只换归属，不抢输入框的焦点、不重新唤起输入法。挂色备注列不列出来只看
+ * 那个槽里有没有字，颜色有没有涂在这天是另一回事。
  */
 @Composable
 fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
@@ -131,9 +136,13 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
     var selectedDate by remember { mutableStateOf(today) }
     var anchorDay by remember { mutableStateOf(today.dayOfMonth) }
 
-    // 月帖里的「写备注」只有一个输入框：它是一次**新备注**的草稿，收起时保存成
-    // 不归属颜色的那一句。旧备注的修改仍走长按弹出的编辑卡（见 NoteEditDialog）。
+    // 月帖里的「写备注」只有一个输入框，但一次只编辑一个槽位：某个颜色的那句，或一句
+    // 不归属任何颜色的「留白」。写的时候先留在 noteDraft 里（输入框的 composing / 光标
+    // 状态不被数据库回写打断）；收起、换颜色、换天时会把它存回原来的槽。
     var noteEditing by remember { mutableStateOf(false) }
+    // 当前编辑的是哪个槽：某个颜色 id，或以 "" / "_n" 表示的留白槽。
+    // 编辑区的色签切换它；同一句话不会因为换个颜色就被复制一份。
+    var noteTargetSlot by remember { mutableStateOf(NOTE_WITHOUT_COLOR) }
     var noteDraft by remember { mutableStateOf("") }
     // 上滑后的完整备注页：月历只留选中那一周，色盘让位给全部备注。换天保持展开，
     // 方便在同一周里读其它日子的字；点今天 / 按返回 / 在备注列表顶继续下滑会收回。
@@ -207,38 +216,48 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
 
     val visibleMonth = anchorMonth.plusMonths((pagerState.currentPage - INITIAL_PAGE).toLong())
 
-    // 月帖的草稿只属于正在写的那一天。收起（或换天 / 翻月）时把非空草稿存成一条
-    // 新的无归属备注；新槽取当前最大编号 + 1，于是它总能排在无归属备注的第一条。
-    fun saveDraft(date: LocalDate) {
-        val text = noteDraft.trim()
-        if (text.isNotEmpty()) {
-            store.setNote(date, nextSheetNoteSlot(store.notesOf(date)), text)
+    // 把手里这一句存回它现在归属的槽。空串等于删掉这条（和逐字落库时的语义一样）。
+    // 只有真的变了才写库：点开编辑区又原样收起，不该平白刷新一次 updatedAt。
+    fun commitNoteDraft() {
+        if (!noteEditing) return
+        if (store.notesOf(selectedDate)[noteTargetSlot].orEmpty() != noteDraft) {
+            store.setNote(selectedDate, noteTargetSlot, noteDraft)
         }
-        noteDraft = ""
     }
     fun finishEditing() {
         if (!noteEditing) return
-        saveDraft(selectedDate)
+        commitNoteDraft()
+        noteDraft = ""
         noteEditing = false
     }
 
-    // 翻月之后，选中日跟到这个月的同一天。正在写的话先把字存回原来那一天。
+    // 点「写备注」进编辑态时默认落在哪：
+    // 先看当天涂过、还没写字的那些颜色（按涂色顺序），于是「涂完色顺手写一句」不用再挑颜色；
+    // 都写过了（或这天没涂色），就给一句全新的留白。
+    fun beginEditing() {
+        val entry = store.entryOf(selectedDate)
+        val notes = entry?.notes.orEmpty()
+        noteTargetSlot = entry?.colorIds?.firstOrNull { notes[it].isNullOrEmpty() }
+            ?: nextSheetNoteSlot(notes)
+        noteDraft = notes[noteTargetSlot].orEmpty()
+        noteEditing = true
+    }
+
+    // 翻月之后，选中日跟到这个月的同一天。正在写的话先把这一句存回原来的日期。
     LaunchedEffect(visibleMonth) {
         if (noteEditing) {
-            saveDraft(selectedDate)
-            noteEditing = false
+            finishEditing()
         }
         if (visibleMonth != YearMonth.from(selectedDate)) {
             selectedDate = visibleMonth.atDay(anchorDay.coerceAtMost(visibleMonth.lengthOfMonth()))
         }
     }
 
-    // 同月换天：点另一格不会丢草稿 —— 先把非空文字存回原来的日期，再走过去。
+    // 同月换天：先把这一句存回原来的日期，再合上编辑区走过去。
     val selectDate: (LocalDate) -> Unit = { target ->
         if (target != selectedDate) {
             if (noteEditing) {
-                saveDraft(selectedDate)
-                noteEditing = false
+                finishEditing()
             }
             selectedDate = target
             anchorDay = target.dayOfMonth
@@ -285,8 +304,23 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
             selectedDate = selectedDate,
             noteEditing = noteEditing,
             notesExpanded = notesExpanded,
+            noteTargetSlot = noteTargetSlot,
             noteDraft = noteDraft,
             onDraftChange = { noteDraft = it },
+            onSelectNoteTarget = { id ->
+                // 换色签前先把正在写的这一句存回旧槽（写空了就删除旧槽的备注）。
+                commitNoteDraft()
+                // 「留白」色签给一句新的、还没归属的话；每次点它都取下一个空槽，
+                // 已经写在留白槽里的句子不会被下一句盖掉（上一步已存好）。
+                val target = if (id == NOTE_WITHOUT_COLOR) {
+                    nextSheetNoteSlot(store.notesOf(selectedDate))
+                } else {
+                    id
+                }
+                noteTargetSlot = target
+                // 目标颜色已经有备注时，把那句话载回来接着改；空槽则从空白开始。
+                noteDraft = store.notesOf(selectedDate)[target].orEmpty()
+            },
             onSelectDate = selectDate,
             onJumpToToday = jumpToToday,
             onOpenStats = {
@@ -306,7 +340,7 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
                 settingsOpen = true
             },
             onToggleNoteEditing = {
-                if (noteEditing) finishEditing() else noteEditing = true
+                if (noteEditing) finishEditing() else beginEditing()
             },
             onExpandNotes = { notesExpanded = true },
             onCollapseNotes = { notesExpanded = false },
@@ -373,11 +407,6 @@ fun MonthScreen(store: DayEntryStore, modifier: Modifier = Modifier) {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
                 onOpenColorLab = { colorLabOpen = true },
-                onOpenStats = {
-                    // 统计页仍在原来那一层：先收起设置，再把正在看的这个月交给统计。
-                    settingsOpen = false
-                    statsMonth = visibleMonth
-                },
                 onClose = { settingsOpen = false },
             )
         }
@@ -602,6 +631,8 @@ private fun NoteFullScreenEditor(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 页面背景由外面的 Surface 画满整窗（含状态栏 / 手势条）；内容自己让开系统栏。
+                .windowInsetsPadding(WindowInsets.systemBars)
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {

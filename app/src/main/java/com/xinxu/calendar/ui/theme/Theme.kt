@@ -221,7 +221,11 @@ fun XinxuCalendarTheme(
         // 浅色下最浅的容器是 Lowest，深色下抬起的容器是 Low。
         panelContainer = if (darkTheme) colors.surfaceContainerLow else colors.surfaceContainerLowest,
     )
-    CompositionLocalProvider(LocalXinxuColors provides extraColors) {
+    CompositionLocalProvider(
+        LocalXinxuColors provides extraColors,
+        // 默认是现在的衬线日期字；「跟随系统」时给全 App 的日期展示字换成手机默认字体。
+        LocalDisplayFontFamily provides DisplayFontStore.displayFontFamily,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colors,
             shapes = ExpressiveShapes,

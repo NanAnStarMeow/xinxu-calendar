@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -197,6 +200,8 @@ fun ColorLabScreen(onClose: () -> Unit) {
                 indication = null,
                 onClick = {},
             )
+            // 底色已经画满整窗（含状态栏 / 手势条）；只有内容让开系统栏。
+            .windowInsetsPadding(WindowInsets.systemBars)
             // 键盘弹出时整页跟着上移，避免色号/名字框被键盘盖住。
             .imePadding()
             // 点空白处收掉焦点。关掉键盘之后焦点还赖在输入框里，这个页面之前最别扭的就是这点。

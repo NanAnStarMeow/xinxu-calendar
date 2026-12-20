@@ -1,5 +1,6 @@
 package com.xinxu.calendar.ui.calendar
 
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,8 +33,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
@@ -85,8 +92,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -105,6 +115,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.xinxu.calendar.data.DayEntry
 import com.xinxu.calendar.data.DayEntryStore
+import com.xinxu.calendar.data.NOTE_WITHOUT_COLOR
 import com.xinxu.calendar.data.Palette
 import com.xinxu.calendar.data.almanac.Almanac
 import com.xinxu.calendar.data.isColorlessSlot
@@ -113,6 +124,7 @@ import com.xinxu.calendar.ui.components.DayStrip
 import com.xinxu.calendar.ui.theme.currentColor
 import com.xinxu.calendar.ui.theme.currentSnapshot
 import com.xinxu.calendar.ui.theme.displayName
+import com.xinxu.calendar.ui.theme.LocalDisplayFontFamily
 import com.xinxu.calendar.ui.theme.panelContainer
 import com.xinxu.calendar.ui.theme.recordColor
 import kotlinx.coroutines.delay
@@ -219,8 +231,10 @@ internal fun MonthSheetHome(
     selectedDate: LocalDate,
     noteEditing: Boolean,
     notesExpanded: Boolean,
+    noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
+    onSelectNoteTarget: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onJumpToToday: () -> Unit,
     onOpenStats: () -> Unit,
@@ -287,7 +301,17 @@ internal fun MonthSheetHome(
                 )
             },
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
+        // 注意：imePadding 放在里面那层 Column 上，不要套在这个 BoxWithConstraints 外面。
+        // 这里读到的 maxHeight 决定标题字号、行高这些整页档位；之前输入法一弹，外面被
+        // imePadding 压矮，maxHeight 跌破 760dp，short 从 false 翻成 true —— 于是长按备注 /
+        // 点写备注唤起键盘的瞬间，大标题字号、页边距、格子高度全跳一档，整页像被拽了一下。
+        // 键盘占掉的是内容区，不该改变窗口自身的档位（截图对比里大标题正是从 49sp 缩到 42sp）。
+        // 背景（含右上角的主题色晕染）仍然画满整窗、铺到状态栏与手势条底下；
+        // 只让实际内容避开系统栏。以前这段缩进是 MainActivity 的 Scaffold 统一给的，
+        // 结果二级页只有安全区那么大，系统栏区域只能露出主页的底。
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars),
+        ) {
             val narrow = maxWidth <= 380.dp
             val short = maxHeight < 760.dp
             val hPad = if (narrow) 12.dp else 16.dp
@@ -297,6 +321,7 @@ internal fun MonthSheetHome(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
                     .padding(start = hPad, end = hPad, top = topPad, bottom = bottomPad),
             ) {
                 MonthSheetHeader(
@@ -320,8 +345,10 @@ internal fun MonthSheetHome(
                     narrow = narrow,
                     noteEditing = noteEditing,
                     notesExpanded = notesExpanded,
+                    noteTargetSlot = noteTargetSlot,
                     noteDraft = noteDraft,
                     onDraftChange = onDraftChange,
+                    onSelectNoteTarget = onSelectNoteTarget,
                     onSelectDate = onSelectDate,
                     onToggleNoteEditing = onToggleNoteEditing,
                     onExpandNotes = onExpandNotes,
@@ -444,7 +471,7 @@ private fun MonthSheetHeader(
                 Text(
                     text = HOME_MONTH_NAMES[month.monthValue - 1],
                     modifier = Modifier.padding(top = 3.dp),
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = LocalDisplayFontFamily.current,
                     fontSize = titleSize,
                     lineHeight = (titleSize.value * 1.08f).sp,
                     fontWeight = FontWeight.SemiBold,
@@ -575,8 +602,10 @@ private fun MonthSheet(
     narrow: Boolean,
     noteEditing: Boolean,
     notesExpanded: Boolean,
+    noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
+    onSelectNoteTarget: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onToggleNoteEditing: () -> Unit,
     onExpandNotes: () -> Unit,
@@ -624,8 +653,10 @@ private fun MonthSheet(
                 narrow = narrow,
                 noteEditing = noteEditing && page == pagerState.currentPage,
                 notesExpanded = notesExpanded && page == pagerState.currentPage,
+                noteTargetSlot = noteTargetSlot,
                 noteDraft = noteDraft,
                 onDraftChange = onDraftChange,
+                onSelectNoteTarget = onSelectNoteTarget,
                 onSelectDate = onSelectDate,
                 onToggleNoteEditing = onToggleNoteEditing,
                 onExpandNotes = onExpandNotes,
@@ -650,8 +681,10 @@ private fun MonthSheetPage(
     narrow: Boolean,
     noteEditing: Boolean,
     notesExpanded: Boolean,
+    noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
+    onSelectNoteTarget: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onToggleNoteEditing: () -> Unit,
     onExpandNotes: () -> Unit,
@@ -728,8 +761,10 @@ private fun MonthSheetPage(
                 short = short,
                 noteEditing = noteEditing,
                 notesExpanded = notesExpanded,
+                noteTargetSlot = noteTargetSlot,
                 noteDraft = noteDraft,
                 onDraftChange = onDraftChange,
+                onSelectNoteTarget = onSelectNoteTarget,
                 onToggleNoteEditing = onToggleNoteEditing,
                 onExpandNotes = onExpandNotes,
                 onCollapseNotes = onCollapseNotes,
@@ -835,7 +870,6 @@ private fun MonthDayCell(
     val almanac = remember(date) { Almanac.of(date) }
     val dayColors = entry?.colorIds.orEmpty().mapNotNull { recordColor(entry, it) }
     val hasNote = entry?.notes?.any { it.value.isNotEmpty() } == true
-    val fontFamily = FontFamily.Serif
 
     Box(
         modifier = modifier
@@ -894,7 +928,6 @@ private fun MonthDayCell(
             dropTargets = dropTargets,
             date = date,
             modifier = Modifier.fillMaxSize(),
-            fontFamily = fontFamily,
         )
     }
 }
@@ -917,8 +950,9 @@ private fun DayCellFace(
     date: LocalDate?,
     dropTargets: MutableMap<LocalDate, Rect>?,
     modifier: Modifier = Modifier,
-    fontFamily: FontFamily = FontFamily.Serif,
 ) {
+    // 日期格里的数字跟月份大标题、日帖头大号日期用同一套字体口径：默认衬线，或跟随系统。
+    val fontFamily = LocalDisplayFontFamily.current
     val numberColor = when {
         isToday -> sheet.onPrimaryContainer
         isSelected -> sheet.primary
@@ -1040,8 +1074,10 @@ private fun DayArea(
     short: Boolean,
     noteEditing: Boolean,
     notesExpanded: Boolean,
+    noteTargetSlot: String,
     noteDraft: String,
     onDraftChange: (String) -> Unit,
+    onSelectNoteTarget: (String) -> Unit,
     onToggleNoteEditing: () -> Unit,
     onExpandNotes: () -> Unit,
     onCollapseNotes: () -> Unit,
@@ -1103,7 +1139,7 @@ private fun DayArea(
             ) {
                 Text(
                     text = date.dayOfMonth.toString().padStart(2, '0'),
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = LocalDisplayFontFamily.current,
                     fontSize = bigSize,
                     lineHeight = bigSize,
                     fontWeight = FontWeight.SemiBold,
@@ -1171,8 +1207,11 @@ private fun DayArea(
         if (noteEditing) {
             MonthNoteEditor(
                 date = date,
+                entry = entry,
+                targetSlot = noteTargetSlot,
                 draft = noteDraft,
                 onDraftChange = onDraftChange,
+                onSelectTarget = onSelectNoteTarget,
                 colors = colors,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
@@ -1304,6 +1343,12 @@ private data class HomeNote(
  * 底层仍是 [DayEntry.notes] 的 `slot -> 文字`；不迁移数据，也不丢旧记录。
  * 挂色备注的圆点给它**涂色那一刻**的快照颜色（[recordColor]），所以这里留在
  * @Composable 里，主题或色板变了也不会漏掉刷新。
+ *
+ * **挂色备注列不列出来，看的是这个槽里有没有字，不是这天涂没涂那个颜色。**
+ * 长按编辑卡里的十二色都能选（备注归属和涂色本来就是两条线），选了没涂的绿色后，
+ * 那句话仍要留在列表里、带一颗绿点；以前这里只从 colorIds 里取槽，于是字明明在库里、
+ * 界面上却消失，等用户补涂了绿色才"回来"（2026-12-20 修）。落单的挂色槽排在
+ * 当天涂过的颜色后面，按色板顺序摆；旧版 noteSlots 也一直把它们列出来。
  */
 @Composable
 private fun rememberHomeNotes(entry: DayEntry?): List<HomeNote> {
@@ -1315,11 +1360,19 @@ private fun rememberHomeNotes(entry: DayEntry?): List<HomeNote> {
             if (slot.isEmpty()) -1 else slot.removePrefix("_").toIntOrNull() ?: Int.MIN_VALUE
         }.thenByDescending { it })
     val coloredSlots = entry.colorIds.filter { !notes[it].isNullOrEmpty() }
-    return (freeSlots + coloredSlots).map { slot ->
+    // 颜色撤了 / 从来没涂过，但备注还挂在它上面：不能丢，也不能等补涂才显示。
+    val orphanSlots = notes.keys
+        .filter { !isColorlessSlot(it) && it !in entry.colorIds && !notes[it].isNullOrEmpty() }
+        .sortedBy { slot ->
+            Palette.colors.indexOfFirst { it.id == slot }.let { if (it < 0) Int.MAX_VALUE else it }
+        }
+    return (freeSlots + coloredSlots + orphanSlots).map { slot ->
         HomeNote(
             slot = slot,
             text = notes.getValue(slot),
-            dotColor = if (slot in entry.colorIds) recordColor(entry, slot) else null,
+            // 留白槽才画空心圈；只要挂在某个颜色上，就画那个颜色的点（落单的挂色槽也一样，
+            // 没有涂色快照时 recordColor 会回退到当前色板，比如那颗绿色）。
+            dotColor = if (isColorlessSlot(slot)) null else recordColor(entry, slot),
         )
     }
 }
@@ -1616,86 +1669,289 @@ private fun ExpandedNotes(
     }
 }
 
+/**
+ * 月帖里的备注编辑区：一个输入框，一次编辑一个槽位（同一颜色最多一句）。
+ *
+ * 上面那排色签就是旧版「一个颜色一行输入框」的替代，也是这次补回来的快捷入口：
+ * - 当天涂过的每个颜色，按涂色顺序排；涂完色点「写备注」会默认落在第一个还没写字的颜色上，
+ *   不用先想好写什么，也不用再去长按弹窗里挂颜色。
+ * - 颜色已经取消 / 从没涂过，但备注还挂在它上面的槽也列出来，不然那句话在编辑态没入口。
+ * - 末尾固定一颗「留白」，写不归属任何颜色的话（可以连着写好几句）。
+ *
+ * 点一颗色签只做一件事：把 `targetSlot` 换过去。输入框始终是同一个节点，焦点留在原处，
+ * 键盘不会被收起再弹一次；目标颜色已经有备注时原文载回来接着改（不会被新写的一句覆盖），
+ * 空槽则从空白开始。文字先放在外面的 noteDraft 里，换色签 / 收起 / 换天时存回原来的槽，
+ * 所以也不会丢字 —— 没有单独的保存键，「收起」就是存好并把编辑区关上。
+ */
 @Composable
 private fun MonthNoteEditor(
     date: LocalDate,
+    entry: DayEntry?,
+    targetSlot: String,
     draft: String,
     onDraftChange: (String) -> Unit,
+    onSelectTarget: (String) -> Unit,
     colors: MonthSheetColors,
     modifier: Modifier = Modifier,
 ) {
     val requester = remember { FocusRequester() }
+    val editorView = LocalView.current
+    val editorContext = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val border by animateColorAsState(
         targetValue = if (focused) colors.primary else colors.line,
         animationSpec = tween(200),
         label = "noteEditorBorder",
     )
-    var field by remember(date) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-    LaunchedEffect(draft) {
-        if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
+    // 换槽（点色签）时另起一份输入状态，光标落在原文末尾；同一个槽内打字时这份状态不重置，
+    // 输入法的 composing 区间不会被打断。
+    //
+    // **不能再拿 draft 去回写 field。** 之前这里跟着每次 noteDraft 变化做一次 LaunchedEffect
+    // 同步，一旦把逐字保存接回库，提交—重组—异步 effect 的先后就会抖：effect 里还握着上一帧
+    // 的 draft，把已经敲到下一个字的 field 覆盖回去，输入法正在拼的整段也随之被打乱（真机/
+    // 模拟器都复现过「rednote 只落成 redn」以及拼音 composing 被拆碎）。现在 field 就是
+    // 编辑期间唯一的事实来源，外面只收它报上来的文字；只有换日期 / 换槽位才重新初始化。
+    var field by remember(date, targetSlot) {
+        mutableStateOf(TextFieldValue(draft, TextRange(draft.length)))
     }
+    // 进入编辑态（点「写备注」）就把焦点交给输入框，键盘直接起来。
     LaunchedEffect(date) {
         runCatching { requester.requestFocus() }
     }
-    Box(modifier = modifier.padding(top = 9.dp, bottom = 13.dp)) {
-        val shape = RoundedCornerShape(14.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    if (focused) {
-                        val glow = 3.dp.toPx()
-                        drawRoundRect(
-                            color = colors.primaryContainer,
-                            topLeft = Offset(-glow, -glow),
-                            size = Size(size.width + glow * 2, size.height + glow * 2),
-                            cornerRadius = CornerRadius(14.dp.toPx() + glow),
-                            style = Stroke(width = glow),
-                        )
-                    }
-                }
-                .clip(shape)
-                .background(colors.paper)
-                .border(1.dp, border, shape)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+
+    // 换一颗色签只换「这一句归谁」：
+    //
+    // 1. 如果输入法已经把 composing 文字放进了输入框（field.composition != null，Gboard 等），
+    //    先重启一次输入会话（`restartInput` 不清焦点、不收起键盘）。否则直接换掉
+    //    TextFieldValue，Gboard 会把旧的 composing 文本重新 commit 回来 —— 模拟器里实测
+    //    旧槽的 "redn o" 会被它改成 "redno" 写进刚选中的新颜色（真实拼音输入同样会中招）。
+    //    旧文字上一步已随 `commitNoteDraft` 存好，丢掉旧槽的 composing 状态正合适。
+    //    **但候选栏里的字还没进输入框时（field.composition == null，讯飞输入法常见）不能
+    //    restartInput**：那会把用户还没上屏的候选整段丢掉（OnePlus 上实测）。这时只换槽位，
+    //    候选栏和焦点都留着，上屏后自然写进新选中的颜色。
+    // 2. 再换槽位（旧槽的草稿存好、新槽的原文载回来）。
+    // 3. 色签不是可聚焦控件；这只是兜底：万一某个输入法/焦点实现把焦点抢走，
+    //    只要点击前还在写，就把它还给输入框，键盘不会来回收放。
+    fun switchNoteTarget(id: String) {
+        if (field.composition != null) {
+            editorContext.getSystemService(InputMethodManager::class.java)?.restartInput(editorView)
+        }
+        onSelectTarget(id)
+        if (focused) runCatching { requester.requestFocus() }
+    }
+
+    val painted = entry?.colorIds.orEmpty()
+    val notes = entry?.notes.orEmpty()
+    // 落单的挂色备注（颜色没涂 / 已取消但字还在）也要有编辑入口，按色板顺序排在后面。
+    val orphanSlots = notes.keys
+        .filter { !isColorlessSlot(it) && it !in painted && !notes[it].isNullOrEmpty() }
+        .sortedBy { slot ->
+            Palette.colors.indexOfFirst { it.id == slot }.let { if (it < 0) Int.MAX_VALUE else it }
+        }
+    val chipIds = (painted + orphanSlots).distinct()
+    // 色签只占一行，横向滑。当天涂了七八个颜色时，FlowRow 会折成两三排、把输入框挤得只剩一条缝
+    //（OnePlus 上键盘弹起后整块编辑区只有约 143dp 高，两排色签就吃掉一半）；这里固定 30dp 一行，
+    // 选中的那颗若在屏幕外就自动滚进来。
+    val chipState = rememberLazyListState()
+    val selectedChipIndex = if (isColorlessSlot(targetSlot)) chipIds.size else chipIds.indexOf(targetSlot)
+    LaunchedEffect(selectedChipIndex, chipIds) {
+        if (selectedChipIndex >= 0) {
+            val visible = chipState.layoutInfo.visibleItemsInfo.any { it.index == selectedChipIndex }
+            if (!visible && selectedChipIndex > 0) chipState.animateScrollToItem(selectedChipIndex)
+        }
+    }
+
+    Column(modifier = modifier.padding(top = 7.dp, bottom = 10.dp)) {
+        Text(
+            text = "选择要写备注的颜色",
+            modifier = Modifier.padding(start = 2.dp),
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.04.em,
+            color = colors.muted,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(5.dp))
+        LazyRow(
+            state = chipState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicTextField(
-                value = field,
-                onValueChange = { next ->
-                    if (next.text.length <= NOTE_LIMIT) {
-                        field = next
-                        onDraftChange(next.text)
-                    }
-                },
+            items(chipIds, key = { it }) { id ->
+                val palette = remember(id) { Palette.byId(id) }
+                val label = palette?.displayName() ?: "其他颜色"
+                val dot = recordColor(entry, id)
+                val hasNote = !notes[id].isNullOrEmpty()
+                NoteColorChip(
+                    label = label,
+                    dotColor = dot,
+                    selected = targetSlot == id,
+                    hasNote = hasNote,
+                    colors = colors,
+                    onClick = {
+                        if (targetSlot != id) switchNoteTarget(id)
+                    },
+                )
+            }
+            item(key = "NOTE_COLOR_CHIP_BLANK") {
+                NoteColorChip(
+                    label = "留白",
+                    dotColor = null,
+                    selected = isColorlessSlot(targetSlot),
+                    hasNote = false,
+                    colors = colors,
+                    onClick = {
+                        // 每次点「留白」都是一句新的留白：已经写下的那句仍留在原来那个槽里。
+                        switchNoteTarget(NOTE_WITHOUT_COLOR)
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            val shape = RoundedCornerShape(14.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .focusRequester(requester)
-                    .onFocusChanged { focused = it.isFocused },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 12.5.sp,
-                    lineHeight = 21.875.sp,
-                    letterSpacing = 0.01.em,
-                    color = colors.ink,
-                ),
-                cursorBrush = SolidColor(colors.primary),
-                decorationBox = { innerTextField ->
-                    Box(Modifier.fillMaxSize()) {
-                        if (field.text.isEmpty()) {
-                            Text(
-                                text = "写点什么…",
-                                fontSize = 12.5.sp,
-                                lineHeight = 21.875.sp,
-                                letterSpacing = 0.01.em,
-                                color = colors.faint,
+                    .drawBehind {
+                        if (focused) {
+                            val glow = 3.dp.toPx()
+                            drawRoundRect(
+                                color = colors.primaryContainer,
+                                topLeft = Offset(-glow, -glow),
+                                size = Size(size.width + glow * 2, size.height + glow * 2),
+                                cornerRadius = CornerRadius(14.dp.toPx() + glow),
+                                style = Stroke(width = glow),
                             )
                         }
-                        innerTextField()
                     }
-                },
-            )
+                    .clip(shape)
+                    .background(colors.paper)
+                    .border(1.dp, border, shape)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+            ) {
+                BasicTextField(
+                    value = field,
+                    onValueChange = { next ->
+                        val previous = field.text
+                        // 新写的备注封顶 240 字；但已经在库里的长备注（240 以上）不受影响，
+                        // 照样能接着改，也能改短 —— 否则从色签载入旧长备注会一个字都敲不进去。
+                        val allowed = next.text.length <= NOTE_LIMIT ||
+                            next.text.length < previous.length ||
+                            previous.length > NOTE_LIMIT
+                        if (allowed) {
+                            field = next
+                            onDraftChange(next.text)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusRequester(requester)
+                        .onFocusChanged { focused = it.isFocused },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 12.5.sp,
+                        lineHeight = 21.875.sp,
+                        letterSpacing = 0.01.em,
+                        color = colors.ink,
+                    ),
+                    cursorBrush = SolidColor(colors.primary),
+                    decorationBox = { innerTextField ->
+                        Box(Modifier.fillMaxSize()) {
+                            if (field.text.isEmpty()) {
+                                Text(
+                                    text = "写点什么…",
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 21.875.sp,
+                                    letterSpacing = 0.01.em,
+                                    color = colors.faint,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
         }
+    }
+}
+
+/**
+ * 编辑区里的一颗色签：小圆点 + 颜色名（「留白」是空心点）。
+ *
+ * 选中的那颗用主题浅容器底 + 主题色描边，和日期格的「今天」是同一套主次关系；
+ * 未选中的是透明底 + 一条淡线，不抢输入框的注意力。
+ */
+@Composable
+private fun NoteColorChip(
+    label: String,
+    dotColor: Color?,
+    selected: Boolean,
+    hasNote: Boolean,
+    colors: MonthSheetColors,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(50)
+    val background by animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else Color.Transparent,
+        animationSpec = tween(180),
+        label = "noteColorChipBg",
+    )
+    val edge by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.lineStrong,
+        animationSpec = tween(180),
+        label = "noteColorChipEdge",
+    )
+    val content = if (selected) colors.onPrimaryContainer else colors.inkSoft
+    Row(
+        modifier = Modifier
+            .height(30.dp)
+            .clip(shape)
+            .background(background)
+            .border(1.dp, edge, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics {
+                val what = if (dotColor == null) {
+                    "留白，不归属任何颜色"
+                } else if (hasNote) {
+                    "$label，已有备注"
+                } else {
+                    label
+                }
+                contentDescription = if (selected) "$what，已选中" else what
+                this.selected = selected
+            }
+            .padding(start = 8.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .then(
+                    if (dotColor != null) {
+                        Modifier.background(dotColor, CircleShape)
+                    } else {
+                        Modifier.border(
+                            width = 1.3.dp,
+                            color = if (selected) colors.onPrimaryContainer.copy(alpha = 0.65f) else colors.outline,
+                            shape = CircleShape,
+                        )
+                    },
+                ),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            letterSpacing = 0.01.em,
+            color = content,
+            maxLines = 1,
+        )
     }
 }
 

@@ -5,13 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.xinxu.calendar.data.DayEntryStore
 import com.xinxu.calendar.ui.calendar.MonthScreen
 import com.xinxu.calendar.ui.theme.AccentStore
+import com.xinxu.calendar.ui.theme.DisplayFontStore
 import com.xinxu.calendar.ui.theme.PaletteOverrideStore
 import com.xinxu.calendar.ui.theme.XinxuCalendarTheme
 
@@ -29,12 +30,19 @@ class MainActivity : ComponentActivity() {
         PaletteOverrideStore.ensureLoaded(this)
         // 主题色同理：晚一帧加载的话，整屏会先从紫色闪成别的颜色。
         AccentStore.ensureLoaded(this)
+        // 日期字体（默认衬线 / 跟随系统）也必须在第一帧前就位，否则月标题会先闪一下默认字体。
+        DisplayFontStore.ensureLoaded(this)
         setContent {
             XinxuCalendarTheme {
-                // 故意不要 TopAppBar：月视图的标题（"2026年10月"）本身就是页头，
-                // 再压一条 AppBar 上去，屏幕上就只剩表格了。
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    MonthScreen(store = store, modifier = Modifier.padding(innerPadding))
+                // 不再用 Scaffold 把页面统一缩进安全区：那样只有主页的纸色铺到顶，设置 / 主题
+                // 这些二级页的状态栏和小白条区域会露出下面一层的颜色，看起来像两套渲染。
+                // 现在根容器一直铺满整窗，各页面自己把背景画到系统栏底下，再把内容按
+                // WindowInsets.systemBars 让开 —— 状态栏、手势条和页面底色是同一张底。
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    MonthScreen(store = store, modifier = Modifier.fillMaxSize())
                 }
             }
         }
