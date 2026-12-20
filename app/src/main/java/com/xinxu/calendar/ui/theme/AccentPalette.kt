@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.toArgb
  * 一套主题色的四个角色。
  *
  * 刻意只有四个：`primary` / `onPrimary` / `primaryContainer` / `onPrimaryContainer`。
- * 这个应用真正用到主题色的地方就这几类 —— 选中格的底与描边、今天的描边、统计页的强调、
+ * 这个应用真正用到主题色的地方就这几类 —— 今天格的底与描边、选中格的描边、统计页的强调、
  * 写备注按钮、开关、年视图的当前月。多给角色只会让「用哪个」变成一次选择。
  *
  * 2026-11-28 起，页面/面板/描边这些**中性色**由 `ThemeEngine` 按同一色相现染，

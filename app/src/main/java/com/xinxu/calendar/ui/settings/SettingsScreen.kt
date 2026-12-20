@@ -53,8 +53,8 @@ import com.xinxu.calendar.ui.theme.panelContainer
  * （主题只是「个性化」下面的一行）收成入口 —— 点开是一个全屏页，里面才是
  * 完整的选择器。色盘仍然是原来的调色盘页。
  *
- * 2026-11-30：这一行从「主题色」改名「主题」—— 那一页不再只换配色，还多了一块
- * **首页布局**（现在的首页作为第一套布局主题「经典」，见 `HomeLayout.kt`）。
+ * 2026-12-20：首页收成「月帖」这一套之后，主题页不再分「时尚 / 轻简」两套布局，
+ * 只留配色。统计的入口从首页页头收进这里（「回顾」组），原来的月度 / 年度视图不变。
  *
  * 深色模式**仍然没有开关**（按需求刻意不加）：它继续跟随系统。
  */
@@ -65,6 +65,7 @@ fun SettingsScreen(
     onExport: () -> Unit,
     onImport: () -> Unit,
     onOpenColorLab: () -> Unit,
+    onOpenStats: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -115,7 +116,7 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = KubaiGlyph.Palette,
                         title = "主题",
-                        subtitle = "配色与首页布局",
+                        subtitle = "换一套种子色，整套界面跟着染",
                         onClick = { themePickerOpen.value = true },
                     ),
                     SettingsItem(
@@ -123,6 +124,20 @@ fun SettingsScreen(
                         title = "色盘",
                         subtitle = "自定义12色块",
                         onClick = onOpenColorLab,
+                    ),
+                ),
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            SettingsGroup(
+                title = "回顾",
+                items = listOf(
+                    SettingsItem(
+                        icon = KubaiGlyph.Stats,
+                        title = "统计",
+                        subtitle = "回看这个月的颜色与足迹",
+                        onClick = onOpenStats,
                     ),
                 ),
             )

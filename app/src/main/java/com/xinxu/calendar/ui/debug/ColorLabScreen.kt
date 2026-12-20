@@ -67,7 +67,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xinxu.calendar.data.Palette
-import com.xinxu.calendar.ui.calendar.DayCellContent
+import com.xinxu.calendar.ui.calendar.MonthCellPreview
 import com.xinxu.calendar.ui.theme.PaletteOverrideStore
 import com.xinxu.calendar.ui.theme.currentLight
 import com.xinxu.calendar.ui.theme.displayName
@@ -418,10 +418,9 @@ fun ColorLabScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             repeat(7) { index ->
-                DayCellContent(
+                MonthCellPreview(
                     day = index + 12,
-                    colors = if (index == 3) listOf(color) else emptyList(),
-                    isToday = false,
+                    color = if (index == 3) color else null,
                     isSelected = index == 3,
                     modifier = Modifier.weight(1f),
                 )

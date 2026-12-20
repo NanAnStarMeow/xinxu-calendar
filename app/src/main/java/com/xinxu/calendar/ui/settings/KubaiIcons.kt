@@ -22,8 +22,11 @@ import androidx.compose.ui.graphics.vector.PathParser
  *
  * 这里只搬运了实际用到的 4 个图标的 path，没有引入 npm 包或运行时依赖；路径仍按 24×24
  * 网格书写，绘制时按目标尺寸缩放。以后要再加图标，照这个形状补一条即可。
+ *
+ * `Stats` 是统计入口用的三根线形柱（与其余图标同一套 24 网格、圆头 2px 线宽），
+ * 不是从 kubai 原包搬来的。
  */
-internal enum class KubaiGlyph { Palette, SwatchBook, Export, Import }
+internal enum class KubaiGlyph { Palette, SwatchBook, Export, Import, Stats }
 
 private data class GlyphLayer(val path: String, val filled: Boolean)
 
@@ -57,6 +60,9 @@ private val glyphLayers: Map<KubaiGlyph, List<GlyphLayer>> = mapOf(
             false,
         ),
         GlyphLayer("M12 4L12 16.5M16 12.5L12 16.5L8 12.5", false),
+    ),
+    KubaiGlyph.Stats to listOf(
+        GlyphLayer("M5 20V13M12 20V5M19 20V9", false),
     ),
 )
 

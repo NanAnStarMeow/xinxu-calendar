@@ -159,9 +159,9 @@ fun XinxuCalendarTheme(
     // 主题色（2026-11-26 加，2026-11-28 扩展成整套染色）。
     //
     // 以前 `primary` 被拿去画「选中的那一天」的深底，所以必须压成近墨色才不和十二色撞脸。
-    // 改版之后选中态是 `primaryContainer` 浅底 + `primary` 描边（见 `DaySelection.kt` /
-    // `MonthScreen.kt`），主题色不再和色条抢同一个位置，于是「外壳跟人走」和「十二色固定」
-    // 可以同时成立。
+    // 月帖之后今天这一格是 `primaryContainer` 浅底 + `primary` 粗描边，选中只是一圈
+    // `primary` 细线（见 `MonthSheetHome.kt` 的 MonthDayCell / DayCellFace）。主题色不再
+    // 和色条抢同一个位置，于是「外壳跟人走」和「十二色固定」可以同时成立。
     //
     // 2026-11-28 起不只换 `primary`：页面、面板、卡片、描边这些中性色也由
     // `ThemeEngine` 按同一种子的色相现染（明度沿用 `LightColors` / `DarkColors`，
