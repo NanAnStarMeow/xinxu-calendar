@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xinxu.calendar.ui.motion.HorizontalSlidePage
 import com.xinxu.calendar.ui.stats.ChevronBack
+import com.xinxu.calendar.ui.theme.panelContainer
 
 /**
  * 设置页（2026-11-29 按用户给的 P3 参考图重做）。
@@ -71,7 +72,7 @@ fun SettingsScreen(
     val themePickerOpen = remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 背景用 surfaceVariant（比页面背景深一档），卡片用 surfaceContainerLowest，
+        // 背景用 surfaceVariant（比页面背景深一档），卡片用项目自己的 panelContainer，
         // 和 P3 一样是「浅灰底 + 白卡片」的层次；两边同色温，不会一冷一暖。
         Surface(modifier = Modifier.fillMaxSize(), color = scheme.surfaceVariant) {
         Column(
@@ -92,7 +93,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(scheme.surfaceContainerLowest)
+                        .background(scheme.panelContainer)
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -198,9 +199,9 @@ private fun segmentedCardShape(index: Int, count: Int): RoundedCornerShape {
 /**
  * 一组设置：灰色小标题 + 多张独立分段卡片，彼此以小空白隔开。
  *
- * 卡片用 `surfaceContainerLowest`（比页面背景亮一档的那层），和底部面板是同一个
- * 角色 —— 主题引擎会把它染成和背景同色温，所以在任何主题色下都是"同一张纸上的
- * 浅色卡片"，而不是贴上去的纯白。
+ * 卡片用 `panelContainer` —— 浅色取 surfaceContainerLowest，深色取 surfaceContainerLow。
+ * 它和底部面板是同一个项目级角色，主题引擎会把它染成和背景同色温；深色时不会
+ * 再误用 M3 最暗的 surfaceContainerLowest 当浮起卡片。
  */
 @Composable
 private fun SettingsGroup(
@@ -237,7 +238,7 @@ private fun SettingsRowCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = scheme.surfaceContainerLowest,
+        color = scheme.panelContainer,
     ) {
         Row(
             modifier = Modifier

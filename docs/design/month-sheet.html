@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>心绪日历 · 月帖原型</title>
+<style>
+  :root {
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+
+    /* 以下初值是「苔绿」种子经项目 ThemeEngine 推导出的浅色方案；
+       切换种子时由脚本整套替换，卡纸、文字、描边、底色都会跟着染。 */
+    --paper: #F6FAF5;
+    --card: #F7FCF5;
+    --card-tint: #F1F6EF;
+    --ink: #1D1E1C;
+    --ink-soft: #4F514E;
+    --muted: #848B82;
+    --outline: #848B82;
+    --outline-variant: #C8CCC7;
+    --accent: #5F7A55;
+    --accent-ink: #FFFFFF;
+    --accent-soft: #E3EBE0;
+    --bg: color-mix(in oklab, var(--paper) 93%, var(--ink));
+    --accent-wash: color-mix(in oklab, var(--accent-soft) 55%, var(--paper));
+    --faint: color-mix(in oklab, var(--muted) 72%, var(--paper));
+    --line: color-mix(in srgb, var(--outline-variant) 58%, transparent);
+    --line-strong: color-mix(in srgb, var(--outline) 42%, transparent);
+    --weekend: color-mix(in oklab, #E689B0 60%, var(--ink-soft));
+    --strip-empty: color-mix(in oklab, var(--ink) 10%, var(--paper));
+    --shadow-rgb: 29, 30, 28;
+    --shadow-sheet: 0 20px 38px -28px rgba(var(--shadow-rgb), .42), 0 2px 6px rgba(var(--shadow-rgb), .04);
+    --shadow-tray: 0 14px 28px -24px rgba(var(--shadow-rgb), .38), 0 1px 3px rgba(var(--shadow-rgb), .04);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    background:
+      radial-gradient(1100px 720px at 12% -5%, color-mix(in srgb, var(--card) 86%, transparent), transparent 62%),
+      radial-gradient(900px 720px at 102% 102%, color-mix(in srgb, var(--accent-soft) 55%, transparent), transparent 56%),
+      var(--bg);
+  }
+  button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- 展台：左侧说明 + 右侧手机 ---------- */
+  .stage {
+    width: min(1200px, 100%);
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: 34px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(36px, 6vw, 86px);
+  }
+  .editorial { width: 380px; flex: none; padding-bottom: 10px; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 9px;
+    margin: 0 0 20px;
+    font-size: 10.5px; font-weight: 600; letter-spacing: .15em;
+    color: var(--muted);
+  }
+  .eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .editorial h1 {
+    margin: 0 0 20px;
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: clamp(38px, 3.8vw, 49px);
+    line-height: 1.32;
+    letter-spacing: -.035em;
+  }
+  .editorial h1 em { font-style: normal; color: var(--accent); }
+  .lead { margin: 0 0 26px; max-width: 350px; font-size: 13.5px; line-height: 1.95; color: var(--ink-soft); }
+  .principles { border-top: 1px solid var(--line); }
+  .principle { display: flex; gap: 14px; padding: 14px 0 13px; border-bottom: 1px solid var(--line); }
+  .principle .num { flex: none; padding-top: 2px; font-family: var(--serif); font-size: 11px; letter-spacing: .04em; color: var(--accent); }
+  .principle strong { display: block; margin-bottom: 4px; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; color: var(--ink); }
+  .principle p { margin: 0; font-size: 11.5px; line-height: 1.78; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 28px; margin-top: 24px; }
+  .control-label { display: block; margin-bottom: 9px; font-size: 10px; letter-spacing: .12em; color: var(--faint); }
+  .pill-row { display: flex; gap: 7px; }
+  .soft-btn {
+    padding: 7px 12px 8px; border-radius: 999px;
+    border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--card) 55%, transparent);
+    color: var(--ink-soft); font-size: 11px; line-height: 1.2; cursor: pointer;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .18s ease;
+  }
+  .soft-btn:hover { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .soft-btn:active { transform: scale(.96); }
+  .accent-row { display: flex; align-items: center; gap: 10px; height: 31px; }
+  .accent-chip {
+    width: 25px; height: 25px; padding: 0; border-radius: 50%;
+    border: 1px solid transparent; background: transparent;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .accent-chip i { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--chip); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .05); }
+  .accent-chip[aria-pressed="true"] { border-color: var(--ink); }
+  .tip { margin: 23px 0 0; padding-top: 15px; border-top: 1px dashed var(--line-strong); font-size: 11px; line-height: 1.85; color: var(--muted); }
+  .tip b { font-weight: 600; color: var(--ink-soft); }
+
+  .showcase { flex: none; display: flex; flex-direction: column; align-items: center; }
+  .device {
+    padding: 9px;
+    border-radius: 48px;
+    background: linear-gradient(150deg, #47433a 0%, #26241f 48%, #1c1b18 100%);
+    box-shadow: 0 46px 70px -34px rgba(42, 31, 20, .56), 0 18px 30px -22px rgba(42, 31, 20, .4), inset 0 1px 0 rgba(255, 255, 255, .15);
+  }
+  .phone {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    border-radius: 40px;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .caption { margin: 15px 0 0; font-size: 10.5px; letter-spacing: .06em; color: var(--muted); }
+
+  /* ---------- 手机屏幕：首页 ---------- */
+  .screen {
+    height: 100%;
+    padding: 16px 16px 15px;
+    display: flex;
+    flex-direction: column;
+    background:
+      radial-gradient(380px 260px at 100% 0%, var(--accent-wash), transparent 74%),
+      var(--paper);
+  }
+  .today-pill {
+    height: 31px; padding: 0 12px; display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--line); border-radius: 999px;
+    background: color-mix(in srgb, var(--card) 72%, transparent); color: var(--ink-soft);
+    font-size: 10.5px; font-weight: 500; letter-spacing: .03em; cursor: pointer;
+    transition: background .2s, border-color .2s, color .2s, transform .18s;
+  }
+  .today-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .today-pill:active { transform: scale(.95); }
+  .today-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2.5px var(--accent-soft); }
+  .round-btn {
+    width: 31px; height: 31px; padding: 0; flex: none; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 50%;
+    background: color-mix(in srgb, var(--card) 72%, transparent); color: var(--ink-soft); cursor: pointer;
+    transition: border-color .2s, color .2s, background .2s, transform .18s;
+  }
+  .round-btn svg { width: 15px; height: 15px; display: block; }
+  .round-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .round-btn:active { transform: scale(.92); }
+
+  .month-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 0 3px; }
+  .month-kicker { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; font-size: 10px; font-weight: 500; line-height: 1.5; letter-spacing: .1em; color: var(--muted); }
+  .month-kicker .caret { width: 7px; height: 5px; margin-left: 1px; }
+  .month-title { margin: 0; font-family: var(--serif); font-size: 49px; font-weight: 600; line-height: 1.08; letter-spacing: -.045em; color: var(--ink); }
+  .month-actions { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex: none; }
+
+  /* ---------- 月帖：一张纸装下月历、日帖头、备注 ---------- */
+  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .sheet {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background: var(--card);
+    box-shadow: var(--shadow-sheet);
+  }
+  .weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 0 2px 5px; text-align: center; }
+  .weekdays span { font-size: 10px; font-weight: 500; line-height: 1.5; letter-spacing: .06em; color: var(--faint); }
+  .weekdays span.weekend { color: var(--weekend); opacity: .9; }
+  .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+
+  .day-cell {
+    position: relative;
+    /* 数字 + 农历 + 色条 = 46px，上下各留 6px：横条不贴底，行也不显得扁。 */
+    height: 58px;
+    margin: 0;
+    padding: 6px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    transition: background .2s ease, box-shadow .2s ease, transform .18s ease;
+  }
+  .day-cell.is-blank { pointer-events: none; }
+  .day-cell:not(.is-blank):active { transform: scale(.96); }
+  .day-num {
+    position: relative;
+    z-index: 0;
+    height: 24px;
+    min-width: 26px;
+    padding: 0 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -.025em;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--ink);
+    transition: font-weight .15s ease;
+  }
+  .day-cell.is-today:not(.is-selected) .day-num::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: -2px; bottom: -2px; left: -4px; right: -4px;
+    border: 1.25px solid var(--accent);
+    border-radius: 999px;
+    opacity: .85;
+  }
+  .day-cell.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .day-cell.is-selected .day-num { font-weight: 700; }
+  .day-pin {
+    position: absolute;
+    top: -1px; right: -6px;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--ink);
+    opacity: .55;
+  }
+  .day-cell.is-selected .day-pin { background: var(--accent); opacity: .95; }
+  .day-lunar {
+    margin-top: 1px;
+    max-width: 100%;
+    font-size: 10px;
+    line-height: 14px;
+    letter-spacing: .01em;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
+  }
+  .day-cell.is-today .day-lunar, .day-cell.is-selected .day-lunar { color: var(--ink-soft); }
+  .strip-wrap { width: 100%; height: 4px; margin-top: 3px; display: flex; justify-content: center; }
+  .strip {
+    display: flex;
+    width: 24px;
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--strip-empty);
+    transition: width .22s ease;
+  }
+  .strip i { display: block; flex: 1; height: 100%; }
+  .strip.is-empty { width: 8px; }
+  .day-cell.is-selected .strip:not(.is-empty) { width: 36px; }
+
+  .dash {
+    height: 1px;
+    margin: 6px 11px 0;
+    background-image: linear-gradient(to right, var(--line-strong) 46%, transparent 46%);
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+  }
+  .day-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* 色条到虚线 = 格子下内边距 6 + 虚线上外边距 6 = 12；虚线到日帖头同为 12。 */
+  .day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 11px 0; }
+  .day-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .day-big {
+    flex: none;
+    font-family: var(--serif);
+    font-size: 43px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -.055em;
+    color: var(--ink);
+    font-variant-numeric: lining-nums;
+  }
+  .day-week { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; line-height: 1.5; letter-spacing: .03em; color: var(--ink); }
+  .day-tag { padding: 0 6px 1px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 600; line-height: 1.5; letter-spacing: .02em; white-space: nowrap; }
+  .day-lunar-full { margin-top: 1px; font-size: 10.5px; line-height: 1.5; letter-spacing: .035em; color: var(--muted); white-space: nowrap; }
+  .day-extras { margin-top: 1px; font-size: 10.5px; line-height: 1.5; letter-spacing: .02em; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .note-btn {
+    flex: none;
+    height: 31px;
+    padding: 0 11px 0 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-soft);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .02em;
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .18s ease;
+  }
+  .note-btn svg { width: 12px; height: 12px; display: block; }
+  .note-btn:hover { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .note-btn:active { transform: scale(.95); }
+  .note-btn.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .notes-area { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 15px 0; overflow: hidden; }
+  .notes { display: flex; flex-direction: column; gap: 7px; }
+  .note-row { display: flex; align-items: flex-start; gap: 8px; }
+  .note-dot { width: 6px; height: 6px; flex: none; margin-top: 7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card); }
+  .note-dot.is-free { background: transparent; box-shadow: inset 0 0 0 1.3px var(--faint); }
+  .note-text {
+    margin: 0; font-size: 12px; line-height: 1.66; letter-spacing: .01em; color: var(--ink-soft);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .note-editor {
+    flex: 1;
+    width: 100%;
+    min-height: 96px;
+    margin: 9px 0 13px;
+    padding: 11px 12px;
+    resize: none;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    outline: none;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    line-height: 1.75;
+    letter-spacing: .01em;
+    transition: border-color .2s ease, box-shadow .2s ease;
+  }
+  .note-editor::placeholder { color: var(--faint); }
+  .note-editor:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .sheet.is-editing .day-area { padding: 0 4px; }
+  .sheet.is-editing .day-head { padding-left: 7px; padding-right: 7px; }
+
+  /* ---------- 色盘：独立的小托盘 ---------- */
+  .palette-card {
+    flex: none;
+    padding: 12px 15px;
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    background: var(--card-tint);
+    box-shadow: var(--shadow-tray);
+  }
+  .palette-moods { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 11px; margin: 0 0 6px 2px; font-size: 10px; line-height: 16px; color: var(--muted); }
+  .mood-mini { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .mood-mini i { display: block; width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .swatch-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px 2px; margin-top: 0; }
+  .swatch { display: flex; align-items: center; justify-content: center; padding: 1px 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; }
+  .swatch-dot {
+    width: 31px; height: 31px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--c);
+    color: var(--on);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .045);
+    transition: border-radius .24s ease, transform .2s ease, box-shadow .2s ease;
+  }
+  .swatch-check { width: 15px; height: 15px; opacity: 0; transform: scale(.55); transition: opacity .18s ease, transform .22s ease; }
+  .swatch[aria-pressed="true"] .swatch-dot {
+    border-radius: 11px;
+    transform: translateY(-1px) scale(1.035);
+    box-shadow: 0 0 0 2px var(--card-tint), 0 0 0 3.6px var(--ink);
+  }
+  .swatch[aria-pressed="true"] .swatch-check { opacity: 1; transform: scale(1); }
+  .swatch:active .swatch-dot { transform: scale(.9); }
+
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    z-index: 20;
+    max-width: calc(100% - 40px);
+    padding: 9px 14px 10px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--card);
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: .02em;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, 8px);
+    transition: opacity .22s ease, transform .22s ease;
+  }
+  .toast.is-show { opacity: .94; transform: translate(-50%, 0); }
+
+  /* ---------- 小屏：直接当手机页面铺满 ---------- */
+  @media (max-width: 980px) {
+    .stage { gap: 28px; padding: 24px 18px; }
+    .editorial { width: 310px; }
+    .editorial h1 { font-size: 36px; }
+  }
+  @media (max-width: 800px) {
+    body { background: var(--paper); }
+    .stage { display: block; padding: 0; max-width: 470px; }
+    .editorial { display: none; }
+    .showcase { width: 100%; }
+    .device { padding: 0; border-radius: 0; background: none; box-shadow: none; width: 100%; }
+    .phone { width: 100%; height: 100dvh; max-height: 900px; border-radius: 0; box-shadow: none; }
+    .caption { display: none; }
+  }
+  @media (max-width: 380px) {
+    .screen { padding-left: 12px; padding-right: 12px; }
+    .month-title { font-size: 44px; }
+    .day-cell { height: 56px; padding: 5px 0; }
+    .dash { margin-top: 7px; }
+    .day-big { font-size: 38px; }
+    .palette-card { padding-left: 12px; padding-right: 12px; }
+  }
+  /* 小屏 / 矮屏：再把留白与网格收一档，保证备注和整只色盘都留在纸下。 */
+  @media (max-width: 800px) and (max-height: 780px) {
+    .screen { padding-top: 12px; padding-bottom: 11px; }
+    .month-head { margin: 8px 0 7px; }
+    .month-title { font-size: 42px; }
+    .day-cell { height: 52px; padding: 4px 0; }
+    .day-lunar { font-size: 9.5px; line-height: 13px; }
+    .strip-wrap { margin-top: 2px; }
+    .dash { margin-top: 6px; }
+    .day-head { padding-top: 10px; }
+    .day-big { font-size: 36px; }
+    .palette-card { padding-top: 9px; padding-bottom: 9px; }
+    .palette-moods { margin-bottom: 4px; font-size: 9.5px; line-height: 15px; }
+    .swatch-grid { gap: 4px 2px; }
+    .swatch { padding: 1px 0; }
+    .swatch-dot { width: 28px; height: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="editorial" aria-label="设计说明">
+    <p class="eyebrow"><span class="eyebrow-dot"></span>心绪日历 · 月帖原型 03</p>
+    <h1>把日子和心事，<br><em>收进同一张纸。</em></h1>
+    <p class="lead">图三的「月帖」方案：月历、农历和备注共用一张大纸卡，中间只用一条虚线交接；色盘搬到纸外，独自住在下面的托盘里。</p>
+
+    <div class="principles">
+      <div class="principle">
+        <span class="num">01</span>
+        <div>
+          <strong>月历与备注同页</strong>
+          <p>目光从日期往下一步，就是这一天写下的字，不用跨过一张卡。</p>
+        </div>
+      </div>
+      <div class="principle">
+        <span class="num">02</span>
+        <div>
+          <strong>色盘另起一格</strong>
+          <p>内容留在纸上，工具回到纸外。色盘轻一点，纸才像纸。</p>
+        </div>
+      </div>
+      <div class="principle">
+        <span class="num">03</span>
+        <div>
+          <strong>农历仍住在每一格</strong>
+          <p>数字、农历、色条都保留。纸感的代价是留白，不是删掉信息。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="control-block">
+        <span class="control-label">快捷看两个状态</span>
+        <div class="pill-row">
+          <button type="button" class="soft-btn" data-jump="2026-12-20">有备注的 20 日</button>
+          <button type="button" class="soft-btn" data-jump="2026-12-13">留白的 13 日</button>
+        </div>
+      </div>
+      <div class="control-block">
+        <span class="control-label">换一套种子色 · 当前 <span id="themeName">苔绿</span></span>
+        <div class="accent-row" aria-label="界面主题色">
+          <button type="button" class="accent-chip" data-theme-pick="moss" aria-label="苔绿，种子 #5F7A55" title="苔绿 · 种子 #5F7A55" aria-pressed="true"><i style="--chip:#5F7A55"></i></button>
+          <button type="button" class="accent-chip" data-theme-pick="teal" aria-label="湖青，种子 #007D6F" title="湖青 · 种子 #007D6F" aria-pressed="false"><i style="--chip:#007D6F"></i></button>
+          <button type="button" class="accent-chip" data-theme-pick="plum" aria-label="梅紫，种子 #8058A1" title="梅紫 · 种子 #8058A1" aria-pressed="false"><i style="--chip:#8058A1"></i></button>
+          <button type="button" class="accent-chip" data-theme-pick="clay" aria-label="陶，预设 #8A4B36" title="陶 · 预设 #8A4B36" aria-pressed="false"><i style="--chip:#8A4B36"></i></button>
+          <button type="button" class="accent-chip" data-theme-pick="indigo" aria-label="靛，预设 #4355A5" title="靛 · 预设 #4355A5" aria-pressed="false"><i style="--chip:#4355A5"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <p class="tip"><b>手机里可以点一点：</b>选日期、点色盘涂色、点「写备注」写一行字。换种子色会连纸底、卡片、文字和描边一起染过去——用的是项目里同一条 ThemeEngine 公式。横滑翻月、统计、设置和长按编辑先留到以后。</p>
+  </aside>
+
+  <div class="showcase">
+    <div class="device">
+      <div class="phone">
+        <main class="screen" id="screen"></main>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+    <p class="caption">390 × 844 · 点日期、点色盘、写备注试试</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  const PALETTE = [
+    { id: 'warm_rose', name: '玫瑰', meaning: '心动、柔软', light: '#E689B0' },
+    { id: 'warm_flame', name: '朱红', meaning: '热烈、激动、生气', light: '#ED5126' },
+    { id: 'warm_honey', name: '蜜橘', meaning: '充实、有干劲', light: '#EB9046' },
+    { id: 'warm_amber', name: '琥珀', meaning: '开心、轻快', light: '#CFA63C' },
+    { id: 'warm_caramel', name: '焦糖', meaning: '踏实、沉稳', light: '#A86E55' },
+    { id: 'cool_moss', name: '苔绿', meaning: '满足、缓慢', light: '#7A9364' },
+    { id: 'cool_mint', name: '薄荷', meaning: '清爽、放松', light: '#6FB398' },
+    { id: 'cool_sky', name: '晴空', meaning: '平静、清醒', light: '#53B2C7' },
+    { id: 'cool_deep', name: '深海', meaning: '低落、沉思', light: '#4F7FB5' },
+    { id: 'cool_mist', name: '雾紫', meaning: '忧郁、敏感', light: '#AE9ED1' },
+    { id: 'neutral_cloud', name: '云灰', meaning: '平淡、记不清', light: '#BFC1C7' },
+    { id: 'neutral_ink', name: '石墨', meaning: '沉重、黑暗', light: '#636870' }
+  ];
+  const PALETTE_MAP = Object.fromEntries(PALETTE.map(c => [c.id, c]));
+  const WEEK_NAMES = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+  // 2026 年 12 月：与实机镜头里同一组日期/农历 / 节日文案。
+  // 每项：[格子里的小字（可用简称）, 农历全称, 标题处显示的完整节日/节气名（可省略）]
+  const ALMANAC = {
+    1: ['艾滋病日', '十月廿三', ['世界艾滋病日']], 2: ['廿四', '十月廿四'], 3: ['廿五', '十月廿五'], 4: ['廿六', '十月廿六'],
+    5: ['志愿者日', '十月廿七', ['国际志愿者日']], 6: ['廿八', '十月廿八'], 7: ['大雪', '十月廿九', ['大雪']], 8: ['三十', '十月三十'],
+    9: ['冬月', '冬月初一'], 10: ['人权日', '冬月初二', ['世界人权日']], 11: ['初三', '冬月初三'], 12: ['初四', '冬月初四'],
+    13: ['初五', '冬月初五'], 14: ['初六', '冬月初六'], 15: ['初七', '冬月初七'], 16: ['初八', '冬月初八'],
+    17: ['初九', '冬月初九'], 18: ['初十', '冬月初十'], 19: ['十一', '冬月十一'], 20: ['十二', '冬月十二'],
+    21: ['十三', '冬月十三'], 22: ['冬至', '冬月十四', ['冬至']], 23: ['十五', '冬月十五'], 24: ['平安夜', '冬月十六', ['平安夜']],
+    25: ['圣诞节', '冬月十七', ['圣诞节']], 26: ['十八', '冬月十八'], 27: ['十九', '冬月十九'], 28: ['二十', '冬月二十'],
+    29: ['廿一', '冬月廿一'], 30: ['廿二', '冬月廿二'], 31: ['廿三', '冬月廿三']
+  };
+
+  // 由项目 ThemeEngine 的 OKLCH 公式算出的整套浅色主题：
+  // 苔绿、湖青、梅紫是自定义种子；陶、靛是当前版本的两套预设。
+  // 十二色数据不参与推导，换主题只染外壳与纸面。
+  const THEMES = {
+    moss: {
+      name: '苔绿',
+      primary: '#5F7A55', onPrimary: '#FFFFFF', primaryContainer: '#E3EBE0', onPrimaryContainer: '#2A3B24',
+      background: '#F6FAF5', onSurface: '#1D1E1C', onSurfaceVariant: '#4F514E',
+      outline: '#848B82', outlineVariant: '#C8CCC7',
+      surfaceContainerLowest: '#F7FCF5', surfaceContainerLow: '#F1F6EF'
+    },
+    teal: {
+      name: '湖青',
+      primary: '#007D6F', onPrimary: '#FFFFFF', primaryContainer: '#D7EEE9', onPrimaryContainer: '#003F37',
+      background: '#F1FCF9', onSurface: '#1B1F1E', onSurfaceVariant: '#4C5251',
+      outline: '#798E8A', outlineVariant: '#C2CDCB',
+      surfaceContainerLowest: '#F0FEFB', surfaceContainerLow: '#EAF8F5'
+    },
+    plum: {
+      name: '梅紫',
+      primary: '#8058A1', onPrimary: '#FFFFFF', primaryContainer: '#EEE3F8', onPrimaryContainer: '#412856',
+      background: '#FBF7FF', onSurface: '#1F1D21', onSurfaceVariant: '#524F55',
+      outline: '#8E8497', outlineVariant: '#CDC8D2',
+      surfaceContainerLowest: '#FCF9FF', surfaceContainerLow: '#F8F1FE'
+    },
+    clay: {
+      name: '陶',
+      primary: '#8A4B36', onPrimary: '#FFFFFF', primaryContainer: '#FFDBCC', onPrimaryContainer: '#380D00',
+      background: '#FFF7F4', onSurface: '#201D1C', onSurfaceVariant: '#554F4D',
+      outline: '#96847E', outlineVariant: '#D2C8C5',
+      surfaceContainerLowest: '#FFF8F6', surfaceContainerLow: '#FEF1ED'
+    },
+    indigo: {
+      name: '靛',
+      primary: '#4355A5', onPrimary: '#FFFFFF', primaryContainer: '#DEE0FF', onPrimaryContainer: '#00105C',
+      background: '#F7F9FF', onSurface: '#1C1E22', onSurfaceVariant: '#4E5057',
+      outline: '#81889D', outlineVariant: '#C6CAD5',
+      surfaceContainerLowest: '#F8FAFF', surfaceContainerLow: '#F0F4FF'
+    }
+  };
+
+  const TODAY = '2026-12-20';
+  const state = {
+    selected: TODAY,
+    editing: false,
+    draft: '',
+    days: {}
+  };
+
+  function D(day, colors, notes) {
+    return [`2026-12-${String(day).padStart(2, '0')}`, { colors: colors || [], notes: notes || [] }];
+  }
+  function note(color, text) { return { color, text }; }
+
+  state.days = Object.fromEntries([
+    D(1, ['cool_moss']),
+    D(2, ['cool_sky', 'warm_amber']),
+    D(3, ['cool_moss']),
+    D(4, ['warm_honey']),
+    D(5, ['cool_sky'], [note('cool_sky', '把想了很久的事写下来，忽然没那么乱了。')]),
+    D(6, ['cool_mist']),
+    D(7, ['cool_deep', 'cool_mint']),
+    D(8, ['warm_flame']),
+    D(9, ['cool_sky']),
+    D(10, ['warm_honey']),
+    D(11, ['warm_amber']),
+    D(12, ['cool_deep']),
+    D(14, ['warm_honey']),
+    D(15, ['cool_sky', 'warm_amber']),
+    D(16, ['cool_sky']),
+    D(18, ['warm_honey']),
+    D(19, ['cool_deep', 'warm_honey'], [
+      note('warm_honey', '下午在窗边坐了一会儿，光很暖。'),
+      note('cool_deep', '想起一件旧事，心里沉了一下，又慢慢浮起来。')
+    ]),
+    D(20, ['warm_flame', 'cool_mint'], [
+      note('warm_flame', '把那件拖了很久的事做完了。点下完成的那一刻，胸口像松了一口气。'),
+      note('cool_mint', '傍晚出去走了走，风是凉的。')
+    ]),
+    D(21, ['warm_honey']),
+    D(22, ['warm_amber']),
+    D(23, ['cool_sky']),
+    D(24, ['warm_rose'], [note('warm_rose', '收到一条很久没联系的朋友的消息。')]),
+    D(25, ['warm_flame', 'warm_amber']),
+    D(26, ['warm_honey']),
+    D(27, ['warm_caramel'], [note('warm_caramel', '晚上给自己煮了一碗热汤，踏实的一天。')]),
+    D(28, ['warm_honey']),
+    D(29, ['cool_sky']),
+    D(30, ['cool_mist', 'cool_sky']),
+    D(31, ['warm_amber'])
+  ]);
+
+  const screenEl = document.getElementById('screen');
+  const toastEl = document.getElementById('toast');
+  let toastTimer = 0;
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function keyFor(day) { return `2026-12-${pad2(day)}`; }
+  function entryFor(key) { return state.days[key] || { colors: [], notes: [] }; }
+  function dayOf(key) { return parseInt(key.slice(-2), 10); }
+
+  function textOn(hex) {
+    const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 166 ? '#2d2a24' : '#fffaf0';
+  }
+
+  const ICON = {
+    pencil: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5l4.2-.9L19 8.3a2.1 2.1 0 0 0-3-3L5.7 15.6l-1.2 3.9z"/><path d="M14.8 6.6l2.8 2.8"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>`,
+    gear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M17 7h3M4 12h3M12 12h8M4 17h7M16 17h4"/><circle cx="14.5" cy="7" r="2"/><circle cx="9.5" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></svg>`,
+    caret: `<svg class="caret" viewBox="0 0 10 7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 2L5 5.5 8.5 2"/></svg>`,
+    check: `<svg class="swatch-check" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.7l4.4 4.3L19 6.8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  };
+
+  function isSameDay(key) { return key === TODAY; }
+
+  function relativeDayLabel(key) {
+    const [y, m, d] = key.split('-').map(Number);
+    const [ty, tm, td] = TODAY.split('-').map(Number);
+    const diff = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86400000);
+    if (diff === 0) return '今天';
+    return diff < 0 ? `${-diff}天前` : `${diff}天后`;
+  }
+
+  function gridDays() {
+    const leading = (new Date(2026, 11, 1).getDay() + 6) % 7;
+    const cells = [];
+    for (let i = 0; i < leading; i++) cells.push(null);
+    for (let d = 1; d <= 31; d++) cells.push(d);
+    while (cells.length % 7 !== 0) cells.push(null);
+    if (!state.editing) return cells;
+    const selectedDay = dayOf(state.selected);
+    const index = cells.indexOf(selectedDay);
+    const rowStart = index - (index % 7);
+    return cells.slice(rowStart, rowStart + 7);
+  }
+
+  function dayCellHTML(day) {
+    if (day === null) return '<span class="day-cell is-blank" aria-hidden="true"></span>';
+    const key = keyFor(day);
+    const info = entryFor(key);
+    const selected = key === state.selected;
+    const today = isSameDay(key);
+    const cls = ['day-cell', selected ? 'is-selected' : '', today ? 'is-today' : ''].filter(Boolean).join(' ');
+    const strip = info.colors.length
+      ? `<span class="strip">${info.colors.map(id => `<i style="background:${PALETTE_MAP[id].light}"></i>`).join('')}</span>`
+      : '<span class="strip is-empty"></span>';
+    const pin = info.notes.length ? '<span class="day-pin" aria-hidden="true"></span>' : '';
+    const almanac = ALMANAC[day];
+    const colorNames = info.colors.map(id => PALETTE_MAP[id].name).join('、');
+    const label = `12月${day}日 ${WEEK_NAMES[new Date(2026, 11, day).getDay()]}，${almanac[1]}${colorNames ? '，' + colorNames : '，留白'}${info.notes.length ? '，有备注' : ''}`;
+    return `<button type="button" class="${cls}" data-action="select-day" data-date="${key}" aria-pressed="${selected}" aria-label="${label}">
+      <span class="day-num">${day}${pin}</span>
+      <span class="day-lunar">${almanac[0]}</span>
+      <span class="strip-wrap">${strip}</span>
+    </button>`;
+  }
+
+  function noteRowHTML(n, info) {
+    const hasColor = n.color && info.colors.includes(n.color);
+    const dotStyle = hasColor ? ` style="background:${PALETTE_MAP[n.color].light}"` : '';
+    return `<div class="note-row"><span class="note-dot${hasColor ? '' : ' is-free'}"${dotStyle} aria-hidden="true"></span><p class="note-text">${esc(n.text)}</p></div>`;
+  }
+
+  function sheetHTML() {
+    const key = state.selected;
+    const day = dayOf(key);
+    const info = entryFor(key);
+    const editing = state.editing;
+    const weekday = new Date(2026, 11, day).getDay();
+    const almanac = ALMANAC[day];
+    const extras = almanac[2] || [];
+    const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+      .map((w, i) => `<span${i >= 5 ? ' class="weekend"' : ''}>${w}</span>`).join('');
+    const grid = gridDays().map(dayCellHTML).join('');
+    let body = '';
+    if (editing) {
+      body = `<textarea id="noteInput" class="note-editor" placeholder="写点什么…" aria-label="给这一天写备注" maxlength="240">${esc(state.draft)}</textarea>`;
+    } else if (info.notes.length) {
+      // 折叠态只露出前两条、每条最多两行；看全部是展开态的事。
+      body = `<div class="notes-area"><div class="notes">${info.notes.slice(0, 2).map(n => noteRowHTML(n, info)).join('')}</div></div>`;
+    }
+
+    return `<section class="sheet${editing ? ' is-editing' : ''}" aria-label="2026年12月月帖">
+      <div class="weekdays" aria-hidden="true">${weekdays}</div>
+      <div class="month-grid">${grid}</div>
+      <div class="dash" role="separator"></div>
+      <div class="day-area">
+        <header class="day-head">
+          <div class="day-id">
+            <span class="day-big">${pad2(day)}</span>
+            <div>
+              <div class="day-week">${WEEK_NAMES[weekday]}<span class="day-tag">${relativeDayLabel(key)}</span></div>
+              <div class="day-lunar-full">${almanac[1]}</div>
+              ${extras.length ? `<div class="day-extras">${extras.join('、')}</div>` : ''}
+            </div>
+          </div>
+          <button type="button" class="note-btn${editing ? ' is-active' : ''}" data-action="toggle-edit">${editing ? ICON.close + '收起' : ICON.pencil + '写备注'}</button>
+        </header>
+        ${body}
+      </div>
+    </section>`;
+  }
+
+  function paletteHTML() {
+    const info = entryFor(state.selected);
+    const moods = info.colors.length
+      ? `<div class="palette-moods" aria-label="这一天已涂的颜色">${info.colors.map(id => {
+          const c = PALETTE_MAP[id];
+          return `<span class="mood-mini" title="${c.meaning}"><i style="background:${c.light}"></i>${c.name}</span>`;
+        }).join('')}</div>`
+      : '';
+    const swatches = PALETTE.map(c => {
+      const selected = info.colors.includes(c.id);
+      return `<button type="button" class="swatch" data-action="toggle-color" data-color="${c.id}" aria-pressed="${selected}" aria-label="${c.name}，${c.meaning}${selected ? '，已选' : ''}" title="${c.name} · ${c.meaning}">
+        <span class="swatch-dot" style="--c:${c.light};--on:${textOn(c.light)}">${ICON.check}</span>
+      </button>`;
+    }).join('');
+    return `<section class="palette-card" aria-label="色盘">${moods}<div class="swatch-grid">${swatches}</div></section>`;
+  }
+
+  function topHTML() {
+    return `<section class="month-head" aria-label="2026年12月">
+      <div>
+        <div class="month-kicker">2026 · 丙午马年 ${ICON.caret}</div>
+        <h1 class="month-title">十二月</h1>
+      </div>
+      <div class="month-actions">
+        <button type="button" class="today-pill" data-action="today"><span class="today-dot" aria-hidden="true"></span>今天</button>
+        <button type="button" class="round-btn" data-action="stub" data-stub="设置" aria-label="设置" title="原型先不实现设置">${ICON.gear}</button>
+      </div>
+    </section>`;
+  }
+
+  function rgbTriplet(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return `${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}`;
+  }
+
+  function applyTheme(id) {
+    const theme = THEMES[id] || THEMES.moss;
+    const root = document.documentElement.style;
+    root.setProperty('--paper', theme.background);
+    root.setProperty('--card', theme.surfaceContainerLowest);
+    root.setProperty('--card-tint', theme.surfaceContainerLow);
+    root.setProperty('--ink', theme.onSurface);
+    root.setProperty('--ink-soft', theme.onSurfaceVariant);
+    root.setProperty('--muted', theme.outline);
+    root.setProperty('--outline', theme.outline);
+    root.setProperty('--outline-variant', theme.outlineVariant);
+    root.setProperty('--accent', theme.primary);
+    root.setProperty('--accent-ink', theme.onPrimary);
+    root.setProperty('--accent-soft', theme.primaryContainer);
+    root.setProperty('--shadow-rgb', rgbTriplet(theme.onSurface));
+    document.documentElement.dataset.theme = id;
+    const nameEl = document.getElementById('themeName');
+    if (nameEl) nameEl.textContent = theme.name;
+    document.querySelectorAll('[data-theme-pick]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.themePick === id));
+    });
+  }
+
+  function render() {
+    const editing = state.editing;
+    screenEl.innerHTML = topHTML() + `<div class="content">${sheetHTML()}${editing ? '' : paletteHTML()}</div>`;
+    if (editing) {
+      const input = document.getElementById('noteInput');
+      if (input) {
+        requestAnimationFrame(() => {
+          input.focus({ preventScroll: true });
+          const end = input.value.length;
+          try { input.setSelectionRange(end, end); } catch (_) {}
+        });
+      }
+    }
+  }
+
+  function showToast(message) {
+    clearTimeout(toastTimer);
+    toastEl.textContent = message;
+    toastEl.classList.add('is-show');
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-show'), 1900);
+  }
+
+  function selectDate(key) {
+    if (state.editing && state.selected === key) return;
+    state.selected = key;
+    state.editing = false;
+    state.draft = '';
+    render();
+  }
+
+  function toggleEditing() {
+    if (state.editing) {
+      const text = state.draft.trim();
+      if (text) {
+        const info = entryFor(state.selected);
+        // 原型里新写的一条放到最前，折叠态才看得见它。
+        info.notes.unshift({ color: null, text });
+      }
+      state.editing = false;
+      state.draft = '';
+      render();
+    } else {
+      state.editing = true;
+      state.draft = '';
+      render();
+    }
+  }
+
+  screenEl.addEventListener('click', event => {
+    const target = event.target.closest('[data-action]');
+    if (!target) return;
+    const action = target.dataset.action;
+    if (action === 'select-day') {
+      selectDate(target.dataset.date);
+    } else if (action === 'toggle-color') {
+      const info = entryFor(state.selected);
+      const id = target.dataset.color;
+      info.colors = info.colors.includes(id) ? info.colors.filter(c => c !== id) : info.colors.concat(id);
+      render();
+    } else if (action === 'toggle-edit') {
+      toggleEditing();
+    } else if (action === 'today') {
+      selectDate(TODAY);
+    } else if (action === 'stub') {
+      showToast('原型只做了首页月帖，设置先留到以后。');
+    }
+  });
+
+  screenEl.addEventListener('input', event => {
+    if (event.target && event.target.id === 'noteInput') state.draft = event.target.value;
+  });
+
+  screenEl.addEventListener('keydown', event => {
+    if (event.target && event.target.id === 'noteInput' && event.key === 'Escape') {
+      event.preventDefault();
+      toggleEditing();
+    }
+  });
+
+  document.querySelectorAll('[data-jump]').forEach(button => {
+    button.addEventListener('click', () => selectDate(button.dataset.jump));
+  });
+
+  document.querySelectorAll('[data-theme-pick]').forEach(button => {
+    button.addEventListener('click', () => {
+      applyTheme(button.dataset.themePick);
+    });
+  });
+
+  applyTheme('moss');
+  render();
+})();
+</script>
+</body>
+</html>

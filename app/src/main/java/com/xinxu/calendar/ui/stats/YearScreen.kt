@@ -44,6 +44,7 @@ import com.xinxu.calendar.data.DayEntry
 import com.xinxu.calendar.ui.calendar.MonthGrid
 import com.xinxu.calendar.ui.motion.XinxuMotion
 import com.xinxu.calendar.ui.theme.recordColor
+import com.xinxu.calendar.ui.theme.panelContainer
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -75,6 +76,7 @@ fun YearScreen(
 ) {
     val byDate = remember(entries) { entries.associateBy { it.date } }
     val today = remember { LocalDate.now() }
+    val hasAnyColor = entries.any { it.colorIds.isNotEmpty() }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -94,6 +96,26 @@ fun YearScreen(
                     }
                 },
             )
+
+            if (!hasAnyColor) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                ) {
+                    Text(
+                        text = "这一年还没有颜色",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "想记的时候，点开任意一个月涂一笔就好。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
@@ -156,7 +178,7 @@ private fun MonthCard(
                 scaleY = scale
             }
             .clip(shape)
-            .background(if (isCurrent) scheme.primaryContainer else scheme.surfaceContainerLowest)
+            .background(if (isCurrent) scheme.primaryContainer else scheme.panelContainer)
             .then(
                 if (isCurrent) {
                     Modifier.border(2.dp, scheme.primary, shape)

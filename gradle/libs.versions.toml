@@ -3,6 +3,7 @@ agp = "9.4.1"
 kotlin = "2.4.20"
 composeBom = "2026.06.01"
 coreKtx = "1.19.1"
+coreSplashscreen = "1.2.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 # KSP 最新的独立版本号只到 2.3.12（旧的 2.0.21-1.0.28 那种 Kotlin 耦合命名已经停用）。
@@ -25,6 +26,7 @@ lunar = "1.7.4"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 

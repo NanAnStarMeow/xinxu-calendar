@@ -199,7 +199,7 @@ object AccentStore {
      * 每次重组都会调到这里 —— 所以按「来源 + 预设 + 种子 + 明暗」缓存，
      * 换天、翻月、点格子这些重组不会反复跑 OKLCH 推导。
      */
-    fun themeFor(base: ColorScheme, dark: Boolean): ThemeColors {
+    fun themeFor(lightBase: ColorScheme, darkBase: ColorScheme, dark: Boolean): ThemeColors {
         val key = CacheKey(
             source = _source.value,
             presetId = _presetId.value,
@@ -209,9 +209,9 @@ object AccentStore {
         themeCache[key]?.let { return it }
 
         val result = if (key.source == Source.Preset) {
-            ThemeEngine.preset(Accents.byId(key.presetId), base, dark)
+            ThemeEngine.preset(Accents.byId(key.presetId), lightBase, darkBase, dark)
         } else {
-            ThemeEngine.custom(Color(key.seedArgb), base, dark)
+            ThemeEngine.custom(Color(key.seedArgb), lightBase, darkBase, dark)
         }
         // 只有"浅/深 × 少数几个种子"的组合，8 个足够；清掉也不会算错。
         if (themeCache.size > 8) themeCache.clear()

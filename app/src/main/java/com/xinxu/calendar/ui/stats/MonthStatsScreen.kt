@@ -103,7 +103,7 @@ fun MonthStatsScreen(
                 .padding(horizontal = 18.dp),
         ) {
             SheetHeader(
-                title = "${stats.yearMonth.monthValue} 月",
+                title = "${stats.yearMonth.year} 年 ${stats.yearMonth.monthValue} 月",
                 onClose = onClose,
                 titleFontSize = 30.sp,
             )

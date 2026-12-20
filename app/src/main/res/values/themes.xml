@@ -3,4 +3,15 @@
     <style name="Theme.XinxuCalendar" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+
+    <!--
+      进程冷启动时的第一张画面。系统启动画面一直留到 DayEntryStore 首次读完，
+      直接把有数据的月视图交出来 —— 不显示进度圈、不闪空状态。
+      配置变化时 store 还是就绪的，这个条件立即为 false，不会再停一次。
+    -->
+    <style name="Theme.XinxuCalendar.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/window_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.XinxuCalendar</item>
+    </style>
 </resources>

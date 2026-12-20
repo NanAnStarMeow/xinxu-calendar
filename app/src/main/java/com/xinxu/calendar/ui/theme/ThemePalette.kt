@@ -19,17 +19,45 @@ data class ThemeColors(
     val onPrimary: Color,
     val primaryContainer: Color,
     val onPrimaryContainer: Color,
+    val inversePrimary: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val tertiary: Color,
+    val onTertiary: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
     val background: Color,
     val onBackground: Color,
     val surface: Color,
     val onSurface: Color,
     val surfaceVariant: Color,
     val onSurfaceVariant: Color,
-    val surfaceContainerLowest: Color,
+    val inverseSurface: Color,
+    val inverseOnSurface: Color,
     val outline: Color,
     val outlineVariant: Color,
-    val secondary: Color,
-    val onSecondary: Color,
+    val surfaceBright: Color,
+    val surfaceDim: Color,
+    val surfaceContainerLowest: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    // fixed 角色在明暗模式下保持不变，用来生成不随主题翻转的强调色。
+    val primaryFixed: Color,
+    val primaryFixedDim: Color,
+    val onPrimaryFixed: Color,
+    val onPrimaryFixedVariant: Color,
+    val secondaryFixed: Color,
+    val secondaryFixedDim: Color,
+    val onSecondaryFixed: Color,
+    val onSecondaryFixedVariant: Color,
+    val tertiaryFixed: Color,
+    val tertiaryFixedDim: Color,
+    val onTertiaryFixed: Color,
+    val onTertiaryFixedVariant: Color,
 )
 
 /**
@@ -75,21 +103,47 @@ object ThemeEngine {
      * 预设的强调色**不做守卫**：那四组值本来就是按对比度挑的，再走一次二分只会
      * 把它们从原色上挪开，等于把手工调过的东西又"修"一遍。
      */
-    fun preset(palette: AccentPalette, base: ColorScheme, dark: Boolean): ThemeColors {
+    fun preset(
+        palette: AccentPalette,
+        lightBase: ColorScheme,
+        darkBase: ColorScheme,
+        dark: Boolean,
+    ): ThemeColors {
         val lightPrimary = Oklch.from(palette.light.primary)
         val tintChroma = tintChromaOf(lightPrimary.c)
-        val neutrals = neutrals(base, dark, lightPrimary.h, tintChroma)
-        return assemble(if (dark) palette.dark else palette.light, neutrals)
+        val hue = lightPrimary.h
+        val lightNeutrals = neutrals(lightBase, false, hue, tintChroma)
+        val darkNeutrals = neutrals(darkBase, true, hue, tintChroma)
+        return assemble(
+            accent = if (dark) palette.dark else palette.light,
+            inverseAccent = if (dark) palette.light else palette.dark,
+            lightAccent = palette.light,
+            lightNeutrals = lightNeutrals,
+            n = if (dark) darkNeutrals else lightNeutrals,
+        )
     }
 
     /** 自定义配色：种子色先过守卫，中性色跟着种子色相染。 */
-    fun custom(seed: Color, base: ColorScheme, dark: Boolean): ThemeColors {
+    fun custom(
+        seed: Color,
+        lightBase: ColorScheme,
+        darkBase: ColorScheme,
+        dark: Boolean,
+    ): ThemeColors {
         val o = Oklch.from(seed)
         val chroma = min(o.c, MAX_CHROMA)
         val tintChroma = tintChromaOf(chroma)
-        val neutrals = neutrals(base, dark, o.h, tintChroma)
-        val accent = customAccent(o, chroma, dark, neutrals.surfaceVariant)
-        return assemble(accent, neutrals)
+        val lightNeutrals = neutrals(lightBase, false, o.h, tintChroma)
+        val darkNeutrals = neutrals(darkBase, true, o.h, tintChroma)
+        val lightAccent = customAccent(o, chroma, false, lightNeutrals.surfaceVariant)
+        val darkAccent = customAccent(o, chroma, true, darkNeutrals.surfaceVariant)
+        return assemble(
+            accent = if (dark) darkAccent else lightAccent,
+            inverseAccent = if (dark) lightAccent else darkAccent,
+            lightAccent = lightAccent,
+            lightNeutrals = lightNeutrals,
+            n = if (dark) darkNeutrals else lightNeutrals,
+        )
     }
 
     /**
@@ -135,29 +189,78 @@ object ThemeEngine {
         val onSurface: Color,
         val surfaceVariant: Color,
         val onSurfaceVariant: Color,
+        val inverseSurface: Color,
+        val inverseOnSurface: Color,
         val surfaceContainerLowest: Color,
+        val surfaceContainerLow: Color,
+        val surfaceContainer: Color,
+        val surfaceContainerHigh: Color,
+        val surfaceContainerHighest: Color,
+        val surfaceBright: Color,
+        val surfaceDim: Color,
         val outline: Color,
         val outlineVariant: Color,
         val secondary: Color,
         val onSecondary: Color,
+        val secondaryContainer: Color,
+        val onSecondaryContainer: Color,
+        val tertiary: Color,
+        val onTertiary: Color,
+        val tertiaryContainer: Color,
+        val onTertiaryContainer: Color,
     )
 
-    private fun assemble(accent: AccentColors, n: Neutrals): ThemeColors = ThemeColors(
+    private fun assemble(
+        accent: AccentColors,
+        inverseAccent: AccentColors,
+        lightAccent: AccentColors,
+        lightNeutrals: Neutrals,
+        n: Neutrals,
+    ): ThemeColors = ThemeColors(
         primary = accent.primary,
         onPrimary = accent.onPrimary,
         primaryContainer = accent.container,
         onPrimaryContainer = accent.onContainer,
+        // inversePrimary 是反色表面上的主色，取另一明暗模式的主色。
+        inversePrimary = inverseAccent.primary,
+        secondary = n.secondary,
+        onSecondary = n.onSecondary,
+        secondaryContainer = n.secondaryContainer,
+        onSecondaryContainer = n.onSecondaryContainer,
+        tertiary = n.tertiary,
+        onTertiary = n.onTertiary,
+        tertiaryContainer = n.tertiaryContainer,
+        onTertiaryContainer = n.onTertiaryContainer,
         background = n.background,
         onBackground = n.onBackground,
         surface = n.surface,
         onSurface = n.onSurface,
         surfaceVariant = n.surfaceVariant,
         onSurfaceVariant = n.onSurfaceVariant,
-        surfaceContainerLowest = n.surfaceContainerLowest,
+        inverseSurface = n.inverseSurface,
+        inverseOnSurface = n.inverseOnSurface,
         outline = n.outline,
         outlineVariant = n.outlineVariant,
-        secondary = n.secondary,
-        onSecondary = n.onSecondary,
+        surfaceBright = n.surfaceBright,
+        surfaceDim = n.surfaceDim,
+        surfaceContainerLowest = n.surfaceContainerLowest,
+        surfaceContainerLow = n.surfaceContainerLow,
+        surfaceContainer = n.surfaceContainer,
+        surfaceContainerHigh = n.surfaceContainerHigh,
+        surfaceContainerHighest = n.surfaceContainerHighest,
+        // fixed 色族是浅色模式的角色；明暗切换时不翻转。
+        primaryFixed = lightAccent.container,
+        primaryFixedDim = lightAccent.primary,
+        onPrimaryFixed = lightAccent.onContainer,
+        onPrimaryFixedVariant = lightAccent.onPrimary,
+        secondaryFixed = lightNeutrals.secondaryContainer,
+        secondaryFixedDim = lightNeutrals.secondary,
+        onSecondaryFixed = lightNeutrals.onSecondaryContainer,
+        onSecondaryFixedVariant = lightNeutrals.onSecondary,
+        tertiaryFixed = lightNeutrals.tertiaryContainer,
+        tertiaryFixedDim = lightNeutrals.tertiary,
+        onTertiaryFixed = lightNeutrals.onTertiaryContainer,
+        onTertiaryFixedVariant = lightNeutrals.onTertiary,
     )
 
     /**
@@ -168,11 +271,15 @@ object ThemeEngine {
      * 所以近灰的种子得到近灰的页面。
      *
      * 明度取 [from] 的 OKLCH L —— 也就是项目原色值的明度，一点不改。
+     *
+     * 三级强调色里，secondary 跟着种子的色相走；tertiary 用色相 +60° 做区分色，
+     * 这样标准 M3 组件用到 tertiary / secondaryContainer 时也不会露出默认紫。
      */
     private fun neutrals(base: ColorScheme, dark: Boolean, hue: Double, tintChroma: Double): Neutrals {
-        fun tint(from: Color, roleChroma: Double): Color {
+        val tertiaryHue = (hue + 60.0) % 360.0
+        fun tint(from: Color, roleChroma: Double, roleHue: Double = hue): Color {
             val l = Oklch.from(from).l
-            return Oklch(l, roleChroma * tintChroma, hue).toColor()
+            return Oklch(l, roleChroma * tintChroma, roleHue).toColor()
         }
         return if (!dark) {
             Neutrals(
@@ -182,7 +289,10 @@ object ThemeEngine {
                 onSurface = tint(base.onSurface, 0.010),
                 surfaceVariant = tint(base.surfaceVariant, 0.028),
                 onSurfaceVariant = tint(base.onSurfaceVariant, 0.014),
-                // 卡片色（底部面板 / 色盘那层白底）不能继续用纯白当基准。
+                inverseSurface = tint(base.inverseSurface, 0.022),
+                inverseOnSurface = tint(base.inverseOnSurface, 0.012),
+                // surfaceContainerLowest 是 M3 的最浅一档；页面里的「浮起卡片」另有
+                // 项目自己的 panelContainer token（浅色取它、深色取 surfaceContainerLow）。
                 //
                 // 2026-11-29 用户反馈「色盘永远是白色，和染过的背景一对比就割裂」。
                 // 第一次只把染色系数从 0.006 调到 0.018，结果还是白 —— 因为
@@ -190,10 +300,22 @@ object ThemeEngine {
                 // 调多大系数都没用。所以这里把 L 降到 0.985（仍比背景 0.977 亮一档），
                 // 彩度才落得下来。调整系数时**必须连 L 一起看**，只改数字是白改。
                 surfaceContainerLowest = Oklch(0.985, 0.025 * tintChroma, hue).toColor(),
+                surfaceContainerLow = tint(base.surfaceContainerLow, 0.025),
+                surfaceContainer = tint(base.surfaceContainer, 0.026),
+                surfaceContainerHigh = tint(base.surfaceContainerHigh, 0.028),
+                surfaceContainerHighest = tint(base.surfaceContainerHighest, 0.030),
+                surfaceBright = tint(base.surfaceBright, 0.016),
+                surfaceDim = tint(base.surfaceDim, 0.026),
                 outline = tint(base.outline, 0.040),
                 outlineVariant = tint(base.outlineVariant, 0.020),
                 secondary = tint(base.secondary, 0.024),
                 onSecondary = tint(base.onSecondary, 0.006),
+                secondaryContainer = tint(base.secondaryContainer, 0.040),
+                onSecondaryContainer = tint(base.onSecondaryContainer, 0.014),
+                tertiary = tint(base.tertiary, 0.060, tertiaryHue),
+                onTertiary = tint(base.onTertiary, 0.012, tertiaryHue),
+                tertiaryContainer = tint(base.tertiaryContainer, 0.040, tertiaryHue),
+                onTertiaryContainer = tint(base.onTertiaryContainer, 0.016, tertiaryHue),
             )
         } else {
             Neutrals(
@@ -203,11 +325,27 @@ object ThemeEngine {
                 onSurface = tint(base.onSurface, 0.010),
                 surfaceVariant = tint(base.surfaceVariant, 0.030),
                 onSurfaceVariant = tint(base.onSurfaceVariant, 0.014),
+                inverseSurface = tint(base.inverseSurface, 0.022),
+                inverseOnSurface = tint(base.inverseOnSurface, 0.012),
+                // 深色下 M3 的 surfaceContainerLowest 是最暗一档（比 surface 还暗），
+                // 这里不再拿它当卡片；真正抬起的容器由 panelContainer 取 Low。
                 surfaceContainerLowest = tint(base.surfaceContainerLowest, 0.026),
+                surfaceContainerLow = tint(base.surfaceContainerLow, 0.026),
+                surfaceContainer = tint(base.surfaceContainer, 0.026),
+                surfaceContainerHigh = tint(base.surfaceContainerHigh, 0.028),
+                surfaceContainerHighest = tint(base.surfaceContainerHighest, 0.030),
+                surfaceBright = tint(base.surfaceBright, 0.016),
+                surfaceDim = tint(base.surfaceDim, 0.026),
                 outline = tint(base.outline, 0.040),
                 outlineVariant = tint(base.outlineVariant, 0.024),
                 secondary = tint(base.secondary, 0.022),
                 onSecondary = tint(base.onSecondary, 0.008),
+                secondaryContainer = tint(base.secondaryContainer, 0.040),
+                onSecondaryContainer = tint(base.onSecondaryContainer, 0.014),
+                tertiary = tint(base.tertiary, 0.060, tertiaryHue),
+                onTertiary = tint(base.onTertiary, 0.012, tertiaryHue),
+                tertiaryContainer = tint(base.tertiaryContainer, 0.040, tertiaryHue),
+                onTertiaryContainer = tint(base.onTertiaryContainer, 0.016, tertiaryHue),
             )
         }
     }

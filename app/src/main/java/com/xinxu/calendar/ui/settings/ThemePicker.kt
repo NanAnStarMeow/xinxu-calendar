@@ -67,6 +67,7 @@ import com.xinxu.calendar.data.Oklch
 import com.xinxu.calendar.ui.theme.HomeLayout
 import com.xinxu.calendar.ui.theme.LayoutStore
 import com.xinxu.calendar.ui.theme.ThemeEngine
+import com.xinxu.calendar.ui.theme.panelContainer
 
 /**
  * 主题选择器（2026-11-28 按 dsh-Go 的外观页重做；2026-11-30 扩成「主题」）。
@@ -525,7 +526,7 @@ private fun HomeLayoutCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = scheme.surfaceContainerLowest,
+        color = scheme.panelContainer,
         border = if (selected) BorderStroke(1.5.dp, scheme.primary) else null,
     ) {
         Row(
@@ -577,6 +578,7 @@ private fun HomeLayoutCard(
 @Composable
 private fun LayoutThumb(layout: HomeLayout, selected: Boolean) {
     val scheme = MaterialTheme.colorScheme
+    val panelColor = scheme.panelContainer
     // 固定几格当作"这个月涂过色"，只读，不需要每帧重建。
     val painted = remember { setOf(0 to 2, 1 to 4, 2 to 0, 2 to 5) }
     val strong = if (selected) 0.9f else 0.72f
@@ -695,7 +697,7 @@ private fun LayoutThumb(layout: HomeLayout, selected: Boolean) {
         val panelTop = h * 0.72f
         val panelHeight = h * 0.22f
         drawRoundRect(
-            color = scheme.surfaceContainerLowest,
+            color = panelColor,
             topLeft = Offset(w * 0.07f, panelTop),
             size = Size(w * 0.86f, panelHeight),
             cornerRadius = CornerRadius(3.dp.toPx()),

@@ -32,8 +32,8 @@ android {
         applicationId = "com.xinxu.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.62"
+        versionCode = 18
+        versionName = "0.63"
     }
 
     signingConfigs {
@@ -111,6 +111,8 @@ kotlin {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // 启动时把「数据读完之前」留在系统启动画面里，不另画一页加载界面。
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
 

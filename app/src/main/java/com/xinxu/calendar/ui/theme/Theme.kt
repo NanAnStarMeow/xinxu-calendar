@@ -9,6 +9,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -118,9 +119,16 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFEAE4E1),
     surfaceVariant = Color(0xFF38322F),
     onSurfaceVariant = Color(0xFFC4BBB6),
-    // 深色下卡片要比背景**亮**才浮得起来；M3 默认的 surfaceContainerLowest 在深色里是最暗的，
-    // 直接用会让卡片陷进背景里。这里给一个介于 surface(#1C1A18) 和 surfaceVariant(#38322F) 之间的暖深灰。
-    surfaceContainerLowest = Color(0xFF262321),
+    // M3 的容器阶梯：深色下容器越「高」越亮，surfaceContainerLowest 必须是**最暗**的一档。
+    // 以前把浮起卡片写成 Lowest（#262321）是借错了角色名；现在抬升表面走项目自己的
+    // panelContainer（深色取 surfaceContainerLow），这里按 M3 语义把整套容器补齐。
+    surfaceDim = Color(0xFF141312),
+    surfaceBright = Color(0xFF3A3734),
+    surfaceContainerLowest = Color(0xFF121110),
+    surfaceContainerLow = Color(0xFF262321),
+    surfaceContainer = Color(0xFF2A2725),
+    surfaceContainerHigh = Color(0xFF302C2A),
+    surfaceContainerHighest = Color(0xFF35312E),
     outline = Color(0xFF8E8580),
     outlineVariant = Color(0xFF4E4744),
 )
@@ -160,31 +168,65 @@ fun XinxuCalendarTheme(
     // 所以对比度和层级不变）。`base` 在这里的角色因此变成了「**基准明度**」，
     // 不再是一份最终色值。
     val base = if (darkTheme) DarkColors else LightColors
-    val theme = AccentStore.themeFor(base, darkTheme)
+    val theme = AccentStore.themeFor(LightColors, DarkColors, darkTheme)
     val colors = base.copy(
         primary = theme.primary,
         onPrimary = theme.onPrimary,
         primaryContainer = theme.primaryContainer,
         onPrimaryContainer = theme.onPrimaryContainer,
-        // 反向主色（snackbar 之类）跟着容器走，避免那里残留旧的墨色。
-        inversePrimary = theme.primaryContainer,
+        inversePrimary = theme.inversePrimary,
+        secondary = theme.secondary,
+        onSecondary = theme.onSecondary,
+        secondaryContainer = theme.secondaryContainer,
+        onSecondaryContainer = theme.onSecondaryContainer,
+        tertiary = theme.tertiary,
+        onTertiary = theme.onTertiary,
+        tertiaryContainer = theme.tertiaryContainer,
+        onTertiaryContainer = theme.onTertiaryContainer,
         background = theme.background,
         onBackground = theme.onBackground,
         surface = theme.surface,
         onSurface = theme.onSurface,
         surfaceVariant = theme.surfaceVariant,
         onSurfaceVariant = theme.onSurfaceVariant,
-        surfaceContainerLowest = theme.surfaceContainerLowest,
+        inverseSurface = theme.inverseSurface,
+        inverseOnSurface = theme.inverseOnSurface,
         outline = theme.outline,
         outlineVariant = theme.outlineVariant,
-        secondary = theme.secondary,
-        onSecondary = theme.onSecondary,
+        // M3 约定 surfaceTint 跟 primary 走；不写的话它会停在 lightColorScheme/darkColorScheme
+        // 的默认紫色上，带 tonalElevation 的 Surface 又会把紫色混回主题里。
+        surfaceTint = theme.primary,
+        surfaceBright = theme.surfaceBright,
+        surfaceDim = theme.surfaceDim,
+        surfaceContainerLowest = theme.surfaceContainerLowest,
+        surfaceContainerLow = theme.surfaceContainerLow,
+        surfaceContainer = theme.surfaceContainer,
+        surfaceContainerHigh = theme.surfaceContainerHigh,
+        surfaceContainerHighest = theme.surfaceContainerHighest,
+        primaryFixed = theme.primaryFixed,
+        primaryFixedDim = theme.primaryFixedDim,
+        onPrimaryFixed = theme.onPrimaryFixed,
+        onPrimaryFixedVariant = theme.onPrimaryFixedVariant,
+        secondaryFixed = theme.secondaryFixed,
+        secondaryFixedDim = theme.secondaryFixedDim,
+        onSecondaryFixed = theme.onSecondaryFixed,
+        onSecondaryFixedVariant = theme.onSecondaryFixedVariant,
+        tertiaryFixed = theme.tertiaryFixed,
+        tertiaryFixedDim = theme.tertiaryFixedDim,
+        onTertiaryFixed = theme.onTertiaryFixed,
+        onTertiaryFixedVariant = theme.onTertiaryFixedVariant,
     )
 
-    MaterialExpressiveTheme(
-        colorScheme = colors,
-        shapes = ExpressiveShapes,
-        motionScheme = MotionScheme.expressive(),
-        content = content,
+    val extraColors = XinxuExtraColors(
+        // 浅色下最浅的容器是 Lowest，深色下抬起的容器是 Low。
+        panelContainer = if (darkTheme) colors.surfaceContainerLow else colors.surfaceContainerLowest,
     )
+    CompositionLocalProvider(LocalXinxuColors provides extraColors) {
+        MaterialExpressiveTheme(
+            colorScheme = colors,
+            shapes = ExpressiveShapes,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }

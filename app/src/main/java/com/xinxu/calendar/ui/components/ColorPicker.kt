@@ -58,10 +58,24 @@ private const val DOTS_PER_ROW = 6
  */
 private val DOT_SIZE = 38.dp
 
+/**
+ * 色点**触摸区**的高度下限。
+ *
+ * 2026-12-07：视觉点会跟着 [ColorPicker] 的 `dotSize` 一路缩到 26dp，但手指尺寸不会缩。
+ * 所以点缩、触摸区不缩：每颗点外面套一个至少 44dp 高的透明容器，点击落在容器上。
+ * 44dp 和「轻简」的铅笔按钮（[com.xinxu.calendar.ui.calendar] 里的 `LegacyNoteButton`）同档；
+ * 宽度由 6 列均分，常规窗口每列 ≥ 48dp，两项合起来达到可点尺寸。
+ */
+private val MIN_TOUCH_SIZE = 44.dp
+
 /** 选中时的视觉缩放。38 × 1.08 ≈ 41dp。 */
 // 2026-11-29：从 1.12 收到 1.08。外框从圆改成方之后，四个角会实实在在顶到相邻的
 // 方框上（圆形的角是空的，不会碰），108% 刚好给上下、左右各留 3~4dp 的缝。
 private const val DOT_SELECTED_SCALE = 1.08f
+
+/** 选中态外圈：缝宽 / 环宽按 dotSize 的比例（原来是写死的 2dp / 1.5dp，对应 38dp 的点）。 */
+private const val RING_GAP_FRACTION = 2f / 38f
+private const val RING_WIDTH_FRACTION = 1.5f / 38f
 
 /** 未选中是圆（半径 = 边长一半），选中变成圆角方块（≈ 边长的 0.34）。 */
 private const val CIRCLE_FRACTION = 0.5f
@@ -84,8 +98,9 @@ private const val SQUARE_CORNER_FRACTION = 0.34f
  *
  * @param onDotBounds 色点在屏幕上的位置（root 坐标）。涂色时的"飞行点"要从这里起飞，
  *   所以由外面拿走去算起点。传 null 就不测。
- * @param dotSize 色点的布局边长。默认 38dp；紧凑布局（小窗 / 大字号）传 30dp。
- * @param rowSpacing 两行之间的间距。默认 16dp；紧凑布局传 10dp。
+ * @param dotSize 色点的**视觉**直径。默认 38dp；小窗下方由调用方按比例缩到 26–30dp。
+ * @param rowSpacing 两行色点之间的**视觉**间距（不是布局间距：布局间距会扣掉触摸区
+ *   多出来的那截留白，让视觉间距仍然等于传进来的值）。默认 16dp。
  */
 @Composable
 fun ColorPicker(
@@ -98,11 +113,18 @@ fun ColorPicker(
 ) {
     val rows = Palette.colors.chunked(DOTS_PER_ROW)
 
+    // 触摸区比视觉点大出来的那截留白，要从行距里扣回去 —— 否则点一缩、间距反而更松，
+    // 色盘看着"更空"而不是"更小"。扣到 0 为止。
+    val touchSize = maxOf(dotSize, MIN_TOUCH_SIZE)
+    val touchBleed = touchSize - dotSize
+    val layoutGap = (rowSpacing - touchBleed).coerceAtLeast(0.dp)
+
     Column(
         modifier = modifier.fillMaxWidth(),
         // 2026-11-29：两行间距 8 → 16dp。选中态的外框是方形，上下相邻两个都选中时
         // 方框会沿直边相撞；圆形时角是空的，8dp 才够。
-        verticalArrangement = Arrangement.spacedBy(rowSpacing),
+        // 2026-12-07：布局间距换成 `layoutGap`，保证**视觉**间距仍是 `rowSpacing`。
+        verticalArrangement = Arrangement.spacedBy(layoutGap),
     ) {
         rows.forEach { row ->
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -115,6 +137,7 @@ fun ColorPicker(
                             color = color,
                             selected = color.id in selectedIds,
                             dotSize = dotSize,
+                            touchSize = touchSize,
                             onClick = { onToggle(color.id) },
                             onBounds = onDotBounds,
                         )
@@ -130,6 +153,7 @@ private fun ColorDot(
     color: PaletteColor,
     selected: Boolean,
     dotSize: Dp,
+    touchSize: Dp,
     onClick: () -> Unit,
     onBounds: ((String, Rect) -> Unit)? = null,
 ) {
@@ -163,47 +187,11 @@ private fun ColorDot(
         label = "dotPress",
     )
 
+    // 外层是**透明触摸区**（至少 44dp），内层才是视觉点。点缩到 30dp 时手指仍然点得到；
+    // 绘制、选中动画、飞行点起点全在内层，跟着 dotSize 一起缩，不受触摸区影响。
     Box(
         modifier = Modifier
-            .size(dotSize)
-            .onGloballyPositioned { coords -> onBounds?.invoke(color.id, coords.boundsInRoot()) }
-            .graphicsLayer {
-                val s = scale * pressScale
-                scaleX = s
-                scaleY = s
-            }
-            // 两道环必须画在 clip **之前**：它在裁剪层外面，才不会被自己的圆角裁掉。
-            //
-            // 2026-11-29：外框从圆改成**圆角方形**，和里面那块"已经选上"的方形对齐
-            // （用户拿 P1/P2 指出的：里面方、外面圆，两种形状在说话）。圆角跟着
-            // `corner` 一起动画，所以从圆变方的过程里内外始终是同一个形状。
-            .drawBehind {
-                if (selected) {
-                    val r = size.minDimension / 2f
-                    val gap = 2.dp.toPx()
-                    val ringWidth = 1.5.dp.toPx()
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    // 内圈是"缝"（底色），外圈是主题色；两个 rect 各自往外挪，和原来的双圆环同构。
-                    fun ring(half: Float, cornerRadius: Float, color: Color, width: Float) {
-                        drawRoundRect(
-                            color = color,
-                            topLeft = Offset(center.x - half, center.y - half),
-                            size = Size(half * 2, half * 2),
-                            cornerRadius = CornerRadius(cornerRadius),
-                            style = Stroke(width = width),
-                        )
-                    }
-                    ring(r + gap, corner.toPx() + gap, scheme.surface, 2.dp.toPx())
-                    ring(
-                        half = r + gap + ringWidth,
-                        cornerRadius = corner.toPx() + gap + ringWidth,
-                        color = scheme.primary,
-                        width = ringWidth,
-                    )
-                }
-            }
-            .clip(RoundedCornerShape(corner))
-            .background(fill)
+            .size(touchSize)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -211,17 +199,71 @@ private fun ColorDot(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        // 勾跟着形状一起淡入 + 从 0.5 倍放大到原大，落定时间和圆变方一致。
-        CheckMark(
-            color = contrastOn(fill),
-            markSize = dotSize * 0.47f,
-            modifier = Modifier.graphicsLayer {
-                alpha = checkAlpha
-                val s = 0.5f + 0.5f * checkAlpha
-                scaleX = s
-                scaleY = s
-            },
-        )
+        Box(
+            modifier = Modifier
+                .size(dotSize)
+                .onGloballyPositioned { coords -> onBounds?.invoke(color.id, coords.boundsInRoot()) }
+                .graphicsLayer {
+                    val s = scale * pressScale
+                    scaleX = s
+                    scaleY = s
+                }
+                // 两道环必须画在 clip **之前**：它在裁剪层外面，才不会被自己的圆角裁掉。
+                //
+                // 2026-11-29：外框从圆改成**圆角方形**，和里面那块"已经选上"的方形对齐
+                // （用户拿 P1/P2 指出的：里面方、外面圆，两种形状在说话）。圆角跟着
+                // `corner` 一起动画，所以从圆变方的过程里内外始终是同一个形状。
+                //
+                // 2026-12-07：缝宽 / 环宽从写死的 2dp / 1.5dp 改成按 dotSize 的比例
+                // （2/38、1.5/38）—— 点缩到 30dp 时，写死的 2dp 缝会显得又粗又笨。
+                .drawBehind {
+                    if (selected) {
+                        val r = size.minDimension / 2f
+                        val gap = dotSize * RING_GAP_FRACTION
+                        val ringWidth = dotSize * RING_WIDTH_FRACTION
+                        val gapPx = gap.toPx()
+                        val ringWidthPx = ringWidth.toPx()
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        // 内圈是"缝"（底色），外圈是主题色；两个 rect 各自往外挪，和原来的双圆环同构。
+                        fun ring(half: Float, cornerRadius: Float, color: Color, width: Float) {
+                            drawRoundRect(
+                                color = color,
+                                topLeft = Offset(center.x - half, center.y - half),
+                                size = Size(half * 2, half * 2),
+                                cornerRadius = CornerRadius(cornerRadius),
+                                style = Stroke(width = width),
+                            )
+                        }
+                        ring(
+                            half = r + gapPx,
+                            cornerRadius = corner.toPx() + gapPx,
+                            color = scheme.surface,
+                            width = gapPx,
+                        )
+                        ring(
+                            half = r + gapPx + ringWidthPx,
+                            cornerRadius = corner.toPx() + gapPx + ringWidthPx,
+                            color = scheme.primary,
+                            width = ringWidthPx,
+                        )
+                    }
+                }
+                .clip(RoundedCornerShape(corner))
+                .background(fill),
+            contentAlignment = Alignment.Center,
+        ) {
+            // 勾跟着形状一起淡入 + 从 0.5 倍放大到原大，落定时间和圆变方一致。
+            CheckMark(
+                color = contrastOn(fill),
+                markSize = dotSize * 0.47f,
+                modifier = Modifier.graphicsLayer {
+                    alpha = checkAlpha
+                    val s = 0.5f + 0.5f * checkAlpha
+                    scaleX = s
+                    scaleY = s
+                },
+            )
+        }
     }
 }
 

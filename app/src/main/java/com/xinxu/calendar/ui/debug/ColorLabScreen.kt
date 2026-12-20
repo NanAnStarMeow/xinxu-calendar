@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -131,6 +132,8 @@ fun ColorLabScreen(onClose: () -> Unit) {
 
     var hexText by remember { mutableStateOf("") }
     var hexFocused by remember { mutableStateOf(false) }
+    val hexInvalid = hexText.isNotBlank() && parseHexColor(hexText) == null
+    var confirmResetAll by remember { mutableStateOf(false) }
     // 颜色名字的草稿。只在点「保存」时写盘，跟颜色本身一致。
     var nameDraft by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
@@ -329,7 +332,8 @@ fun ColorLabScreen(onClose: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
 
-        // 色号：可以直接敲。认 `#RGB` / `#RRGGBB` / `#AARRGGBB`，敲到一半不合法就不动颜色。
+        // 色号：可以直接敲。认 `#RGB` / `#RRGGBB` / `#AARRGGBB`，敲到一半不合法就不动颜色，
+        // 但要把格式提示直接写在输入框内，键盘弹起时也能看见，不能静默吞掉这一下。
         LabTextField(
             text = hexText,
             onTextChange = { text ->
@@ -347,6 +351,7 @@ fun ColorLabScreen(onClose: () -> Unit) {
             },
             onFocusChanged = { hexFocused = it },
             monospace = true,
+            isError = hexInvalid,
         )
 
         // 名字：只影响显示，不影响任何记录。改过色但没起名时这里回退成「自定义」。
@@ -372,6 +377,7 @@ fun ColorLabScreen(onClose: () -> Unit) {
                     PaletteOverrideStore.setName(context, selectedId, nameDraft)
                     saved = true
                 },
+                enabled = !hexInvalid,
                 modifier = Modifier.weight(1f),
             ) {
                 Text(if (saved) "已保存" else "保存")
@@ -389,10 +395,7 @@ fun ColorLabScreen(onClose: () -> Unit) {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
-                onClick = {
-                    PaletteOverrideStore.clearAll(context)
-                    reload++
-                },
+                onClick = { confirmResetAll = true },
                 enabled = overrides.isNotEmpty() || names.isNotEmpty(),
             ) {
                 Text("全部还原")
@@ -426,6 +429,32 @@ fun ColorLabScreen(onClose: () -> Unit) {
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+
+    if (confirmResetAll) {
+        AlertDialog(
+            onDismissRequest = { confirmResetAll = false },
+            title = { Text("全部还原？") },
+            text = {
+                Text("你改过的十二个颜色和名字都会恢复为出厂值；已经涂过的记录不受影响。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        PaletteOverrideStore.clearAll(context)
+                        reload++
+                        confirmResetAll = false
+                    },
+                ) {
+                    Text("全部还原", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetAll = false }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }
 
@@ -503,6 +532,7 @@ private fun LabTextField(
     onTextChange: (String) -> Unit,
     placeholder: String? = null,
     monospace: Boolean = false,
+    isError: Boolean = false,
     onFocusChanged: (Boolean) -> Unit = {},
 ) {
     // 聚焦时把自己滚进可视区。键盘弹起来之后页面虽然整体上移了，但靠下的输入框
@@ -516,7 +546,7 @@ private fun LabTextField(
             .clip(RoundedCornerShape(14.dp))
             .border(
                 width = 1.5.dp,
-                color = MaterialTheme.colorScheme.outline,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(14.dp),
             )
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -526,6 +556,7 @@ private fun LabTextField(
             onValueChange = onTextChange,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(end = if (isError) 200.dp else 0.dp)
                 .bringIntoViewRequester(bringIntoView)
                 .onFocusChanged { state ->
                     onFocusChanged(state.isFocused)
@@ -550,6 +581,16 @@ private fun LabTextField(
                 }
             },
         )
+        if (isError) {
+            // 错误直接放在输入框内右侧：键盘弹起时它仍在可见范围内，不会被 IME 挡住。
+            Text(
+                text = "格式：#RGB / #RRGGBB / #AARRGGBB",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
     }
 }
 

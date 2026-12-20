@@ -36,7 +36,7 @@ import java.time.LocalDate
 private const val STORE_PREFS = "day_entry_store"
 private const val KEY_SNAPSHOT_BACKFILLED = "snapshot_backfilled"
 
-class DayEntryStore(context: Context) {
+class DayEntryStore private constructor(context: Context) {
 
     private val dao = XinxuDatabase.get(context).dayEntryDao()
 
@@ -55,7 +55,7 @@ class DayEntryStore(context: Context) {
 
     private val entries = mutableStateMapOf<LocalDate, DayEntry>()
 
-    /** 首次从磁盘读完之后才为 true。 */
+    /** 本进程首次从磁盘读完之后才为 true；之后一直是 true。 */
     var ready by mutableStateOf(false)
         private set
 
@@ -243,6 +243,9 @@ class DayEntryStore(context: Context) {
      * [colorId] 传 [NOTE_WITHOUT_COLOR] 就是"不归属任何颜色"的那条，
      * 给没涂色、但想留一句话的日子用。留白本身也是一种表达，不该被数据结构挡住。
      *
+     * 备注只删「真的空了」的情况，不裁剪正文：空格、换行都是用户输入的一部分，
+     * 每次击键都 `trim()` 会让末尾空格打不出来，还会把输入光标逼回末尾。
+     *
      * 全空（没颜色、备注也清空）就把整行删掉。留着的话表里会攒下一堆
      * "看着有记录、点开什么都没有"的空行，以后做导出、年度视图时还得再筛一遍。
      *
@@ -253,10 +256,9 @@ class DayEntryStore(context: Context) {
      */
     fun setNote(date: LocalDate, colorId: String, text: String) {
         val current = entries[date]
-        val trimmed = text.trim()
 
         val notes = current?.notes.orEmpty().toMutableMap()
-        if (trimmed.isEmpty()) notes.remove(colorId) else notes[colorId] = trimmed
+        if (text.isEmpty()) notes.remove(colorId) else notes[colorId] = text
 
         if (notes.isEmpty() && current?.colorIds.isNullOrEmpty()) {
             entries.remove(date)
@@ -316,5 +318,19 @@ class DayEntryStore(context: Context) {
         )
         entries[date] = updated
         scope.launch { withContext(Dispatchers.IO) { dao.upsert(updated.toEntity()) } }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: DayEntryStore? = null
+
+        /**
+         * 进程内单例：启动时由 MainActivity 先取一次、尽早开始读盘；
+         * 之后界面或重建后的 Activity 拿到的是同一份已就绪的内存数据。
+         */
+        fun get(context: Context): DayEntryStore =
+            instance ?: synchronized(this) {
+                instance ?: DayEntryStore(context.applicationContext).also { instance = it }
+            }
     }
 }
